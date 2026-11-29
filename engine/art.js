@@ -77,6 +77,18 @@ function buildLut(stops) {
 }
 const LUTS = Object.fromEntries(Object.entries(PALETTES).map(([k, v]) => [k, buildLut(v)]));
 const PAL_OPTS = Object.keys(PALETTES).map(k => [k, k[0].toUpperCase() + k.slice(1)]);
+// 'Iris' palette: a gradient picked from the shared Iris library, carried in the step's params
+// (iris = base64 RGB×256, irisName) so recipes stay self-contained. Decoded LUTs are cached by string.
+const IRIS_LUTS = new Map();
+function irisLut(b64) {
+  if (!b64) return null;
+  if (IRIS_LUTS.has(b64)) return IRIS_LUTS.get(b64);
+  let o = null;
+  try { const s = atob(b64); if (s.length === 768) o = Uint8ClampedArray.from(s, c => c.charCodeAt(0)); } catch (e) { o = null; }
+  if (IRIS_LUTS.size > 32) IRIS_LUTS.clear();
+  IRIS_LUTS.set(b64, o);
+  return o;
+}
 
 // ---------- blur helper (bloom) ----------
 function boxBlur(a, W, H, r) {
@@ -102,13 +114,14 @@ function boxBlur(a, W, H, r) {
 export const ART_EFFECTS = [
   // ================= ART · COLOUR =================
   { id: 'gradmap', name: 'Gradient map', group: 'artcolour', kind: 'pixel', hint: 'Luminance → palette. More cycles = psychedelic contour banding.',
-    params: [{ k: 'pal', t: 'select', label: 'Palette', opts: PAL_OPTS, def: 'synthwave' },
+    params: [{ k: 'pal', t: 'select', label: 'Palette', opts: PAL_OPTS.concat([['iris', 'Iris gradient']]), rndOpts: PAL_OPTS, def: 'synthwave' },
+      { k: 'iris', t: 'iris', label: 'Iris', def: '', palKey: 'pal' }, { k: 'irisName', t: 'hidden', def: '' },
       { k: 'cycles', t: 'range', label: 'Cycles', min: 1, max: 8, step: 0.25, def: 1, rnd: [1, 4] },
       { k: 'offset', t: 'range', label: 'Phase', min: 0, max: 100, def: 0, fmt: pct, rnd: [0, 100] },
       { k: 'wrap', t: 'seg', label: 'Repeat', opts: [['ping', 'Ping-pong'], ['wrap', 'Hard wrap']], def: 'ping' },
       { k: 'mix', t: 'range', label: 'Mix', min: 0, max: 100, def: 100, fmt: pct, rnd: [60, 100] }],
     apply: art((s, p, c, W, H) => {
-      const T = LUTS[p.pal] || LUTS.synthwave, m = p.mix / 100, cy = p.cycles, off = p.offset / 100, d = new Uint8ClampedArray(s.length);
+      const T = (p.pal === 'iris' ? irisLut(p.iris) : LUTS[p.pal]) || LUTS.synthwave, m = p.mix / 100, cy = p.cycles, off = p.offset / 100, d = new Uint8ClampedArray(s.length);
       for (let i = 0; i < s.length; i += 3) {
         let t = lumAt(s, i) / 255 * cy + off;
         if (p.wrap === 'wrap') { const f = t - Math.floor(t); t = f === 0 && t > 0 ? 1 : f; }

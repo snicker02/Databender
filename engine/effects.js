@@ -329,7 +329,7 @@ export function randomParams(def, r) {
       o[q.k] = +clamp(Math.round((lo + r() * (hi - lo)) / st) * st, q.min, q.max).toFixed(4);
     } else if (q.t === 'seg' || q.t === 'select') {
       if (q.rnd) o[q.k] = r() < q.rnd[1] ? q.opts[1][0] : q.opts[0][0];       // weighted two-option
-      else o[q.k] = q.opts[Math.floor(r() * q.opts.length)][0];
+      else { const opts = q.rndOpts || q.opts; o[q.k] = opts[Math.floor(r() * opts.length)][0]; }
     }
   }
   return o;
@@ -339,9 +339,11 @@ export function randomParams(def, r) {
 export function summarize(def, p) {
   return def.params.map(q => {
     const v = p[q.k];
+    if (q.t === 'hidden') return null;
+    if (q.t === 'iris') return p[q.palKey] === 'iris' && p.irisName ? '“' + String(p.irisName).slice(0, 16) + '”' : null;
     if (q.t === 'seg' || q.t === 'select') { const f = q.opts.find(o => String(o[0]) === String(v)); return f ? f[1] : v; }
     if (q.t === 'text') return '"' + String(v).slice(0, 10) + '"';
     if (q.t === 'num') return q.k === 'offset' ? '@0x' + (+v).toString(16) : '=' + (+v).toString(16).padStart(2, '0');
     return q.fmt ? q.fmt(v) : v;
-  }).join(' · ');
+  }).filter(x => x != null).join(' · ');
 }

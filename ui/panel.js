@@ -69,6 +69,27 @@ export function buildRack(container, handlers) {
         inp.addEventListener('input', () => { values[q.k] = inp.value; emit(); });
         setters[q.k] = v => { inp.value = v; values[q.k] = v; };
         row.appendChild(inp); ctl.appendChild(row);
+      } else if (q.t === 'iris') {
+        // Iris… / 🎲 Iris: a gradient from the shared library, stored in this step (q.k = base64 RGB×256, irisName)
+        const SG = window.SnickerGradients;
+        if (!SG || !SG.buttons) continue;
+        const row = h('div', 'row iris-row'), name = h('span', 'hint iris-name');
+        const show = () => { name.textContent = values[q.k] ? 'Iris · ' + (values.irisName || 'gradient') : ''; };
+        const [pick, rand] = SG.buttons({
+          title: 'Gradient for ' + def.name,
+          onPick: rec => {
+            const rgb = SG.rgb(rec), bytes = new Uint8Array(768);
+            rgb.forEach((c, i) => bytes.set(c, i * 3));
+            values[q.k] = btoa(String.fromCharCode(...bytes)); values.irisName = rec.name;
+            if (q.palKey && setters[q.palKey]) setters[q.palKey]('iris');
+            show(); emit();
+          },
+          onError: e => { name.textContent = e.message; },
+        });
+        row.append(pick, rand);
+        setters[q.k] = v => { values[q.k] = v; show(); };
+        setters.irisName = v => { values.irisName = v; show(); };
+        ctl.append(row, name);
       } else continue;
       el.appendChild(ctl);
     }
