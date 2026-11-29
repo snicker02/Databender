@@ -40,6 +40,7 @@ GitHub Pages serves it as-is.
   - Manual chunk: move/echo/carve/rotate/reverse
   - Audio, Audacity-style on u8 or s16 samples: echo, reverb, amplify/distort (clip/wrap/fold), low-pass, high-pass, tremolo, decimate
 - **Decode as** (BMP, view only): reinterpret width (±64 px), pixel format (BGR24/RGB24/BGRA32/Gray8/RGB565), row padding, byte nudge, bottom-up, and height-fills-bytes for raw-import shears. **Bake** freezes the current view into a new source.
+- **Iris gradients.** *Gradient map* can use any gradient from the shared [Iris](https://snicker02.github.io/Iris/) library (your saved gradients plus 6,000+ community gradients): **Iris…** picks one, **🎲 Iris** rolls one. The gradient is stored in the step, so recipes carry it to other images and other machines.
 - **Variations.** A 3×3 grid of alternatives: *extend current* (adds 1–2 random steps), *reseed stack* (same steps, new seeds) or *fresh stack*. Click a tile to adopt it.
 - **Hex view.** Shows the result bytes; hand edits become steps.
 - **3D terrain** of the result, plus Save PNG / Save .bmp / Save .jpg.

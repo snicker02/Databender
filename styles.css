@@ -229,3 +229,8 @@ body.tabbed #miniPrev{display:none!important}
   body.tabbed .layout{grid-column:2;grid-row:2}
 }
 
+
+/* Iris gradient buttons (Gradient map) */
+.iris-row { display: flex; gap: 6px; }
+.iris-row button { flex: 1; }
+.iris-name { display: block; min-height: 1em; }

@@ -174,6 +174,22 @@ ok(EFFECT_LIST.length >= 40, 'effect count ' + EFFECT_LIST.length);
   ok(sym, 'quad mirror is exactly symmetric in x and y');
   const g = D(applyStep(bmp, makeStep('gradmap', { pal: 'gameboy', cycles: 1, offset: 0, wrap: 'ping', mix: 100 }, 1), env));
   const gb = new Set(); for (let i = 0; i < g.length; i += 4) gb.add(g[i + 1] >= g[i] && g[i + 1] >= g[i + 2]); ok(gb.size === 1 && gb.has(true), 'gameboy gradient map is green-dominant everywhere');
+  // Iris gradient map: a pure-blue Iris LUT maps every pixel to blue; empty Iris data falls back to synthwave
+  {
+    const lut = new Uint8Array(768); for (let i = 0; i < 256; i++) lut[i * 3 + 2] = 255;
+    const b64 = btoa(String.fromCharCode(...lut));
+    const gi = D(applyStep(bmp, makeStep('gradmap', { ...defaultParams(EFFECTS.gradmap), pal: 'iris', iris: b64, irisName: 'Blue', mix: 100 }, 1), env));
+    let blue = true; for (let i = 0; i < gi.length; i += 4) if (gi[i] !== 0 || gi[i + 1] !== 0 || gi[i + 2] !== 255) blue = false;
+    ok(blue, 'Iris gradient map uses the stored LUT exactly');
+    const ge = D(applyStep(bmp, makeStep('gradmap', { ...defaultParams(EFFECTS.gradmap), pal: 'iris', iris: '', mix: 100 }, 1), env));
+    const gs = D(applyStep(bmp, makeStep('gradmap', { ...defaultParams(EFFECTS.gradmap), pal: 'synthwave', mix: 100 }, 1), env));
+    ok(ge.every((v, i) => v === gs[i]), 'Iris with no gradient falls back to Synthwave');
+    const sm = summarize(EFFECTS.gradmap, { ...defaultParams(EFFECTS.gradmap), pal: 'iris', iris: b64, irisName: 'Blue' });
+    ok(sm.includes('“Blue”') && !sm.includes(b64.slice(0, 12)), 'stack summary shows the Iris name, not the data: ' + sm);
+    ok(serializeRecipe && parseRecipe(serializeRecipe({ steps: [makeStep('gradmap', { ...defaultParams(EFFECTS.gradmap), pal: 'iris', iris: b64, irisName: 'Blue' }, 1)] })).steps[0].p.iris === b64, 'recipes carry the Iris gradient');
+    let rndIris = false; const rr = mulberry32(5); for (let k = 0; k < 400; k++) if (randomParams(EFFECTS.gradmap, rr).pal === 'iris') rndIris = true;
+    ok(!rndIris, 'random steps never pick an empty Iris palette');
+  }
   const sel = { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.6 };
   for (const fx of ['kaleido', 'twirl', 'crystal', 'halftone', 'bloom', 'drip', 'quadtree']) {
     const o = D(applyStep(bmp, makeStep(fx, defaultParams(EFFECTS[fx]), 4, sel), env));
