@@ -193,44 +193,22 @@ footer b{color:var(--mute)}
   select{min-height:38px}
 }
 
-/* ── Phone tab layout (body.tabbed, set in main.js at ≤ 960 px) ─────────── */
-#tabbar{display:none}
-body.tabbed #tabbar{display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;z-index:30;margin:0 -12px 10px;padding:8px 12px;
-  background:var(--void);border-bottom:1px solid var(--edge);scrollbar-width:none}
-body.tabbed #tabbar::-webkit-scrollbar{display:none}
-#tabbar .tab{flex:none;white-space:nowrap;border-radius:999px;padding:0 14px;min-height:36px}
-#tabbar .tab.sel{border-color:var(--cyan);color:#fff;background:#10262d}
-body.tabbed #rack > details.mod, body.tabbed #fxRack > details.mod, body.tabbed #hexwrap{display:none}
-body.tabbed #rack > details.mod.tabon, body.tabbed #fxRack > details.mod.tabon{display:block}
-body.tabbed #hexwrap.tabon:not([hidden]){display:block}
-body.tabbed details.mod.tabon > summary{display:none}
-body.tabbed .rack{gap:0}
-body.tabbed.v3 #tabbar{display:none}
-
-/* Docked image: in tab mode the page is a fixed-height app. The image sits at
-   the top and only the column underneath it scrolls. */
-body.tabbed{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column;padding:0}
-body.tabbed header{flex:none;margin:0;padding:8px 12px;gap:10px;align-items:center}
-body.tabbed header h1{font-size:16px;letter-spacing:.22em}
-body.tabbed header .sub{display:none}
-body.tabbed #scope{flex:none;height:42dvh;min-height:0;margin:0;border-left:0;border-right:0;padding:8px}
-body.tabbed #scope canvas{max-height:100%;max-width:100%}
-body.tabbed #scope canvas#gl{width:100%;height:100%}
-body.tabbed .layout{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
-  padding:0 12px calc(16px + env(safe-area-inset-bottom))}
-body.tabbed .leftcol{padding-top:4px}
-body.tabbed.v3 #scope{height:52dvh}
-body.tabbed #miniPrev{display:none!important}
-/* Phones in landscape: image on the left, controls scroll on the right. */
-@media (orientation:landscape){
-  body.tabbed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  body.tabbed header{grid-column:1/3}
-  body.tabbed #scope{grid-column:1;grid-row:2;height:auto;border-bottom:0}
-  body.tabbed .layout{grid-column:2;grid-row:2}
-}
-
 
 /* Iris gradient buttons (Gradient map) */
 .iris-row { display: flex; gap: 6px; }
 .iris-row button { flex: 1; }
 .iris-name { display: block; min-height: 1em; }
+
+/* ---- snicker-kit: the image column is the kit's view; the rack modules are its palettes ---- */
+body.sk{padding:0;max-width:none}
+.sk-view > .leftcol{position:absolute;inset:0;overflow:auto;padding:12px 14px;top:0}
+.sk-view .scope canvas{max-height:calc(100vh - 220px)}
+details.mod.sk-legacy{border:0;background:transparent;overflow:visible}
+.sk-legacy .modbody{padding:0}
+.sk-legacy.fxgroup > .modbody{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:6px;align-items:start}
+.sk-legacy .fx{padding:7px;gap:4px}
+.sk-legacy .fx.sk-subgrid{display:flex;flex-direction:column;gap:3px;grid-column:auto}
+.sk-legacy .fx .hint{font-size:10.5px}
+.sk-legacy .modbody.sub{padding:0}
+.sk-legacy .ctl{margin:0}
+.sk-legacy .row{gap:4px}
