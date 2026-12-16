@@ -119,7 +119,8 @@ function normalize(VX, VY) {
 
 /** Partner image for Partner mosh, display-order RGB. */
 function partnerImage(kind, s, c, W, H) {
-  if (kind === 'source') return c.base && c.base.length >= c.off + 3 ? readImg(c.base, c) : s.slice();
+  if (kind === 'b' && c.partner && c.partner.length === s.length) return c.partner;   // Image B (falls back to the original below)
+  if (kind === 'source' || kind === 'b') return c.base && c.base.length >= c.off + 3 ? readImg(c.base, c) : s.slice();
   const P = new Uint8ClampedArray(s.length);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const sx = kind === 'flip' ? x : W - 1 - x, sy = kind === 'mirror' ? y : H - 1 - y;
@@ -176,8 +177,9 @@ export const MOSH_EFFECTS = [
       return runFrames(s, src, p.frames | 0, { trail: (p.trail || 0) / 100, resid: (p.resid || 0) / 100 * 0.3, refresh: (p.refresh || 0) / 100, r, on, B, bw, W, H });
     }) },
 
-  { id: 'partnermosh', name: 'Partner mosh', group: 'mosh', kind: 'pixel', hint: 'Transition mosh: a partner image drives the motion and leaks its detail in, so its shapes surface out of this image’s pixels. "Original image" = the unglitched source, so it pulls your picture back out of a heavy stack.',
-    params: [{ k: 'partner', t: 'select', label: 'Partner', opts: [['source', 'Original image'], ['mirror', 'Mirrored'], ['flip', 'Flipped'], ['rot', 'Rotated 180°']], def: 'source' },
+  { id: 'partnermosh', name: 'Partner mosh', group: 'mosh', kind: 'pixel', hint: 'Transition mosh: a partner image drives the motion and leaks its detail in, so its shapes surface out of this image’s pixels. "Original image" = the unglitched source, so it pulls your picture back out of a heavy stack; "Image B" = a second picture (Image B section).',
+    usesB: p => p.partner === 'b',
+    params: [{ k: 'partner', t: 'select', label: 'Partner', opts: [['source', 'Original image'], ['b', 'Image B'], ['mirror', 'Mirrored'], ['flip', 'Flipped'], ['rot', 'Rotated 180°']], def: 'source' },
       { k: 'flow', t: 'select', label: 'Vectors', opts: [['contour', 'Contour (edges)'], ['bloom', 'Bloom (brightness)'], ['both', 'Bloom + contour']], def: 'contour' },
       BLK,
       { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 96, def: 14, fmt: px, rnd: [4, 32] },

@@ -377,6 +377,127 @@ ok(EFFECT_LIST.length >= 40, 'effect count ' + EFFECT_LIST.length);
   console.log('mosh-2 worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
 }
 
+// --- Combine: two-image effects (3.5.0)
+{
+  const { fitPartner, partnerOf } = await import('../engine/combine.js');
+  const { readImg } = await import('../engine/art.js');
+  const CW = 60, CH = 40;
+  const A = img(CW, CH, (x, y) => [(x * 4) & 255, (y * 6) & 255, ((x + y) * 3) & 255]);
+  const Bimg = img(CW, CH, (x, y) => [255 - ((y * 5) & 255), (x * 7) & 255, 90]);
+  const ab = encodeBMP(A), base = { fmt: 'bmp', W: CW, H: CH, off: 54, stride: geom(CW).stride, protect: true, scanStart: 0 };
+  const Bp = fitPartner(Bimg, CW, CH, 'stretch'), env2 = { ...base, partner: Bp };
+  const rgbA = readImg(ab, base);
+  const D = o => readImg(o, base);
+  const run = (fx, p, env = env2, seed = 1) => D(applyStep(ab, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, seed), env));
+  const same = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+  const maxD = (x, y) => { let m = 0; for (let i = 0; i < x.length; i++) m = Math.max(m, Math.abs(x[i] - y[i])); return m; };
+  // fitting
+  { let id = true; for (let j = 0; j < CW * CH; j++) for (let q = 0; q < 3; q++) if (Bp[j * 3 + q] !== Bimg.data[j * 4 + q]) id = false; ok(id, 'fit stretch at same size = exact copy'); }
+  { const big = img(120, 40, (x, y) => (x >= 40 && x < 80 ? [200, 0, 0] : [0, 0, 200])), cov = fitPartner(big, 40, 40, 'cover');
+    ok(cov[(20 * 40 + 20) * 3] === 200 && cov[(20 * 40 + 1) * 3] === 200 && cov[(20 * 40 + 38) * 3] === 200, 'cover crops the centre of a wide image');
+    const con = fitPartner(big, 40, 40, 'contain'); ok(con[(1 * 40 + 20) * 3 + 2] === 0 && con[(1 * 40 + 20) * 3] === 0 && con[(20 * 40 + 2) * 3 + 2] > 150, 'contain letterboxes with black bars');
+    const til = fitPartner(img(3, 2, (x, y) => [x * 80, y * 100, 7]), 9, 4, 'tile'); ok(til[(3 * 9 + 7) * 3] === 80 && til[(3 * 9 + 7) * 3 + 1] === 100, 'tile repeats at native size'); }
+  ok(same(partnerOf(rgbA, { partner: null }, CW, CH).subarray(0, 3), rgbA.subarray((CW - 1) * 3, CW * 3)), 'no Image B → mirrored A fallback');
+  // blend
+  ok(same(run('blendab', { mode: 'normal', op: 100 }), Bp), 'blend normal 100% = B');
+  ok(same(run('blendab', { mode: 'normal', op: 0 }), rgbA), 'blend 0% = A');
+  { const o = run('blendab', { mode: 'difference', op: 100 }); ok(o.every((v, i) => v === Math.abs(rgbA[i] - Bp[i])), 'difference = |A − B|'); }
+  { const o = run('blendab', { mode: 'xor', op: 100 }); ok(o.every((v, i) => v === (rgbA[i] ^ Bp[i])), 'xor = A ^ B'); }
+  { const o = run('blendab', { mode: 'add', op: 100 }); ok(o.every((v, i) => v === ((rgbA[i] + Bp[i]) & 255)), 'add wraps like byte math'); }
+  for (const mode of ['multiply', 'screen', 'overlay', 'exclusion', 'sub', 'lighten', 'darken', 'hue', 'color', 'lum']) ok(maxD(run('blendab', { mode }), rgbA) > 0, 'blend ' + mode + ' changes A');
+  // data mix
+  ok(same(run('datamix', { share: 0 }), rgbA), 'data mix share 0 = A');
+  ok(same(run('datamix', { mode: 'interleave', share: 100 }), Bp), 'interleave with 100% share = B');
+  { const o = run('datamix', { mode: 'bits', bits: 4, share: 100 }); ok(o.every((v, i) => v === ((rgbA[i] & 0xF0) | (Bp[i] & 0x0F))), 'bits mode = A high nibble | B low nibble'); }
+  { const o = run('datamix', { mode: 'interleave', share: 100, shift: 3 }); ok(same(o.subarray(0, 30), Bp.subarray(3, 33)), 'shift B by 3 bytes misaligns the stream'); }
+  // channel mix
+  { const o = run('chanmix', { r: 'ar', g: 'bg', b: 'ab' }); let k = true; for (let i = 0; i < o.length; i += 3) if (o[i] !== rgbA[i] || o[i + 1] !== Bp[i + 1] || o[i + 2] !== rgbA[i + 2]) k = false; ok(k, 'channel mix R←A.R, G←B.G, B←A.B'); }
+  // displace / sort / blocks / wipe / color transfer
+  ok(same(run('displaceb', { amt: 0 }), rgbA), 'displace by B with amount 0 = A');
+  for (const axis of ['h', 'v', 'both', 'polar']) ok(maxD(run('displaceb', { axis, amt: 30 }), rgbA) > 0, 'displace ' + axis + ' moves pixels');
+  { const o = run('sortbyb', { dir: 'h' }); let perm = true; const key = (img, y) => { const a = []; for (let x = 0; x < CW; x++) { const i = (y * CW + x) * 3; a.push(img[i] * 65536 + img[i + 1] * 256 + img[i + 2]); } return a.sort((u, v) => u - v).join(); };
+    for (let y = 0; y < CH; y++) if (key(o, y) !== key(rgbA, y)) perm = false; ok(perm && maxD(o, rgbA) > 0, 'sort A into B permutes each row of A'); }
+  ok(same(run('blockmix', { pat: 'random', amt: 0 }), rgbA), 'block mix 0% = A');
+  ok(same(run('blockmix', { pat: 'random', amt: 100, jit: 0 }), Bp), 'block mix 100% (no jitter) = B');
+  { const o = run('blockmix', { pat: 'rows', size: 4 }); ok(same(o.subarray(0, CW * 3), Bp.subarray(0, CW * 3)) && same(o.subarray(4 * CW * 3, 5 * CW * 3), rgbA.subarray(4 * CW * 3, 5 * CW * 3)), 'row interlace alternates B / A bands'); }
+  ok(same(run('wipe', { pos: 0, jag: 0, soft: 0 }), rgbA), 'wipe at 0% = A');
+  ok(same(run('wipe', { pos: 100, jag: 0, soft: 0 }), Bp), 'wipe at 100% = B');
+  { const o = run('wipe', { pos: 50, jag: 0, soft: 0, angle: 0 }); ok(same(o.subarray(0, 3), Bp.subarray(0, 3)) && same(o.subarray((CW - 1) * 3, CW * 3), rgbA.subarray((CW - 1) * 3, CW * 3)), 'wipe at 50%: B on the left, A on the right'); }
+  ok(same(run('colortransfer', { mode: 'stats', mix: 0 }), rgbA), 'color transfer mix 0 = A');
+  { const o = run('colortransfer', { mode: 'rank' }), bset = new Set(); for (let i = 0; i < Bp.length; i += 3) bset.add(Bp[i] * 65536 + Bp[i + 1] * 256 + Bp[i + 2]);
+    let all = true; for (let i = 0; i < o.length; i += 3) if (!bset.has(o[i] * 65536 + o[i + 1] * 256 + o[i + 2])) all = false; ok(all, 'brightness-rank transfer only uses B’s colors'); }
+  { const o = run('colortransfer', { mode: 'stats' }), mean = (img, q) => { let t = 0; for (let i = q; i < img.length; i += 3) t += img[i]; return t / (img.length / 3); };
+    ok([0, 1, 2].every(q => Math.abs(mean(o, q) - mean(Bp, q)) < 2.5), 'mean/spread transfer matches B’s channel means'); }
+  // Partner mosh with Image B
+  ok(!same(run('partnermosh', { partner: 'b' }), run('partnermosh', { partner: 'source' }, { ...env2, base: ab })), 'partner mosh uses Image B when chosen');
+  ok(same(run('partnermosh', { partner: 'b' }, { ...base, base: ab }), run('partnermosh', { partner: 'source' }, { ...base, base: ab })), 'partner "Image B" without a B falls back to the original');
+  ok(EFFECTS.partnermosh.usesB({ partner: 'b' }) && !EFFECTS.partnermosh.usesB({ partner: 'source' }) && EFFECTS.blendab.usesB === true, 'usesB flags');
+  // speed @1200x900
+  const BW = 1200, BH = 900, bigA = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
+  const bigEnv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0, partner: fitPartner(img(800, 800, (x, y) => [x & 255, y & 255, (x * y) & 255]), BW, BH, 'cover') };
+  const times = [];
+  for (const d of EFFECT_LIST.filter(e => e.group === 'combine')) { const t0 = performance.now(); applyStep(bigA, makeStep(d.id, defaultParams(d), 1), bigEnv); const ms = performance.now() - t0; times.push(d.id + ' ' + ms.toFixed(0)); ok(ms < 1500, d.id + ' under 1.5 s (' + ms.toFixed(0) + ' ms)'); }
+  { const t0 = performance.now(); fitPartner(img(3000, 2000, (x, y) => [x & 255, y & 255, 0]), BW, BH, 'cover'); times.push('fit 3000x2000 ' + (performance.now() - t0).toFixed(0)); }
+  console.log('combine timings ms @1200x900:', times.join(', '));
+}
+
+// --- GIF writer: decode with an independent decoder and compare
+{
+  const { GifWriter, quantize } = await import('../engine/gif.js');
+  function decodeGIF(b) {
+    let p = 0; const rd = () => b[p++], r16 = () => { const v = b[p] | (b[p + 1] << 8); p += 2; return v; };
+    const sig = String.fromCharCode(...b.slice(0, 6)); p = 6; const w = r16(), h = r16(), packed = rd(); rd(); rd();
+    let gct = null; if (packed & 0x80) { const n = 2 << (packed & 7); gct = b.slice(p, p + n * 3); p += n * 3; }
+    const frames = []; let loop = null, delay = 0;
+    while (p < b.length) {
+      const t = rd();
+      if (t === 0x3B) break;
+      if (t === 0x21) { const label = rd(); if (label === 0xF9) { rd(); rd(); delay = r16(); rd(); rd(); } else if (label === 0xFF) { const n = rd(); const id = String.fromCharCode(...b.slice(p, p + n)); p += n; let sz; while ((sz = rd())) { if (id === 'NETSCAPE2.0') loop = b[p + 1] | (b[p + 2] << 8); p += sz; } } else { let sz; while ((sz = rd())) p += sz; } continue; }
+      if (t !== 0x2C) throw new Error('bad block ' + t);
+      r16(); r16(); const fw = r16(), fh = r16(), ip = rd(); let ct = gct;
+      if (ip & 0x80) { const n = 2 << (ip & 7); ct = b.slice(p, p + n * 3); p += n * 3; }
+      const minCode = rd(), data = []; let sz; while ((sz = rd())) { for (let i = 0; i < sz; i++) data.push(b[p + i]); p += sz; }
+      // LZW decode
+      const clear = 1 << minCode, eoi = clear + 1, out = [];
+      let size = minCode + 1, next = eoi + 1, table = [], prev = null, bitPos = 0;
+      const reset = () => { table = []; for (let i = 0; i < clear; i++) table[i] = [i]; size = minCode + 1; next = eoi + 1; prev = null; };
+      reset();
+      for (;;) {
+        let code = 0; for (let k = 0; k < size; k++, bitPos++) code |= ((data[bitPos >> 3] >> (bitPos & 7)) & 1) << k;
+        if (code === clear) { reset(); continue; }
+        if (code === eoi || bitPos > data.length * 8) break;
+        let entry;
+        if (prev === null) { entry = table[code]; out.push(...entry); prev = code; continue; }
+        if (code < next) { entry = table[code]; table[next++] = table[prev].concat(entry[0]); }
+        else { entry = table[prev].concat(table[prev][0]); table[next++] = entry; }
+        out.push(...entry);
+        if (next === (1 << size) && size < 12) size++;
+        prev = code;
+      }
+      const rgba = new Uint8Array(fw * fh * 4);
+      for (let j = 0; j < fw * fh; j++) { const q = out[j]; rgba[j * 4] = ct[q * 3]; rgba[j * 4 + 1] = ct[q * 3 + 1]; rgba[j * 4 + 2] = ct[q * 3 + 2]; rgba[j * 4 + 3] = 255; }
+      frames.push({ rgba, delay, n: out.length });
+    }
+    return { sig, w, h, loop, frames };
+  }
+  const W2 = 97, H2 = 61;
+  const f1 = img(W2, H2, (x, y) => [(x * 16) & 0xF0, (y * 32) & 0xE0, ((x + y) & 3) * 80]).data;           // ≤ 256 colors
+  const f2 = img(W2, H2, (x, y) => [(x ^ y) & 255, (x * 3) & 255, (y * 5) & 255]).data;                    // full color
+  const f3 = new Uint8ClampedArray(W2 * H2 * 4); { const r = mulberry32(7); for (let i = 0; i < f3.length; i++) f3[i] = (i & 3) === 3 ? 255 : (r() * 4 | 0) * 64; }   // noisy: forces LZW table resets
+  const g = new GifWriter(W2, H2, { loop: 0 }); g.addFrame(f1, 8); g.addFrame(f2, 12); g.addFrame(f3, 5);
+  const bytes = g.finish(), dec = decodeGIF(bytes);
+  ok(dec.sig === 'GIF89a' && dec.w === W2 && dec.h === H2 && dec.loop === 0 && dec.frames.length === 3, 'GIF header, size, loop forever, 3 frames');
+  ok(dec.frames.every(f => f.n === W2 * H2), 'every frame decodes to exactly w×h indices');
+  ok(dec.frames.map(f => f.delay).join() === '8,12,5', 'frame delays kept');
+  const exact = (a, b) => { for (let i = 0; i < a.length; i++) if ((i & 3) !== 3 && a[i] !== b[i]) return false; return true; };
+  ok(exact(dec.frames[0].rgba, f1), '≤ 256-color frame is lossless');
+  ok(exact(dec.frames[2].rgba, f3), 'noisy frame (LZW table resets) is lossless');
+  { let t = 0, n = 0; for (let i = 0; i < f2.length; i++) if ((i & 3) !== 3) { t += Math.abs(dec.frames[1].rgba[i] - f2[i]); n++; } ok(t / n < 8, 'full-color frame quantizes closely (mean error ' + (t / n).toFixed(2) + ')'); }
+  ok(quantize(f2).n <= 256 && quantize(f1).n <= 256, 'palettes ≤ 256');
+  { const t0 = performance.now(), gw = new GifWriter(800, 450); const big = img(800, 450, (x, y) => [(x * 7) & 255, (y * 3) & 255, (x ^ y) & 255]).data; for (let k = 0; k < 4; k++) gw.addFrame(big, 8); gw.finish();
+    const ms = (performance.now() - t0) / 4; ok(ms < 1200, 'GIF frame at 800×450 in ' + ms.toFixed(0) + ' ms'); console.log('gif ms/frame @800x450:', ms.toFixed(0)); }
+}
+
 // --- Masks (3.3.0): brush strokes + select-by keys, soft compositing
 {
   const { emptyMask, maskActive, rasterStrokes, keyMask, buildMask, maskBBox, sanitizeMask, cloneMask } = await import('../engine/mask.js');

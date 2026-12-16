@@ -225,3 +225,18 @@ details.mod.sk-legacy{border:0;background:transparent;overflow:visible}
 .brushring.erase{border-style:dashed}
 .scope.brushing canvas#cv{cursor:none}
 .scope.picking canvas#cv{cursor:copy}
+
+/* Image B */
+.bthumb{width:100%;height:auto;aspect-ratio:2/1;border:1px dashed var(--edge);border-radius:2px;cursor:pointer;display:block;background:#0d0f13}
+.bthumb.drag{border-color:var(--cyan)}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;padding:12px}
+.btile{display:flex;flex-direction:column;gap:4px;padding:5px;text-transform:none;letter-spacing:0}
+.btile img{width:100%;aspect-ratio:4/3;object-fit:cover;background:#0a0c10}
+.btile span{font-size:10.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Animate progress */
+.anprog{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:rgba(13,15,19,.92);border:1px solid var(--cyan);padding:7px 10px;font-family:var(--mono);font-size:11px;color:var(--ink);z-index:5;min-width:min(420px,90%)}
+.anprog span{white-space:nowrap}
+.anbar{flex:1;height:4px;background:var(--edge);min-width:60px}
+.anbar i{display:block;height:100%;width:0;background:var(--cyan)}
+.anprog button{padding:4px 8px}
+#anRange input{width:70px}
