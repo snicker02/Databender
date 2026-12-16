@@ -330,6 +330,53 @@ ok(EFFECT_LIST.length >= 40, 'effect count ' + EFFECT_LIST.length);
   console.log('mosh worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
 }
 
+// --- Mosh family, batch 2 (3.4.0): gravity, shear, trail, Partner mosh, Slice mosh
+{
+  // image where every column / row has its own distinct color component, so provenance is checkable
+  const PW = 96, PH = 64, pimg = img(PW, PH, (x, y) => [(x * 37) & 255, (y * 53) & 255, ((x * 7) ^ (y * 11)) & 255]);
+  const pb = encodeBMP(pimg), penv = { fmt: 'bmp', W: PW, H: PH, off: 54, stride: geom(PW).stride, protect: true, scanStart: 0, base: null };
+  const D = o => decodeBMP(o, PW, PH, {}).data, d0 = D(pb);
+  const run = (fx, p, seed = 1, env = penv, base = pb) => applyStep(base, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, seed), env);
+  const meanDiff = (a, b) => { let t = 0, n = 0; for (let i = 0; i < a.length; i++) { if ((i & 3) === 3) continue; t += Math.abs(a[i] - b[i]); n++; } return t / n; };
+  { const o = D(run('datamosh', { flow: 'gravity', cover: 100, motion: 12, frames: 6 })); let colOk = true;
+    for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) if (o[(y * PW + x) * 4] !== d0[(y * PW + x) * 4]) colOk = false;   // R encodes the column
+    ok(colOk && meanDiff(o, d0) > 0, 'gravity moves pixels only vertically'); }
+  { const o = D(run('datamosh', { flow: 'shear', cover: 100, motion: 12, frames: 6 })); let rowOk = true;
+    for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) if (o[(y * PW + x) * 4 + 1] !== d0[(y * PW + x) * 4 + 1]) rowOk = false;   // G encodes the row
+    ok(rowOk && meanDiff(o, d0) > 0, 'shear moves pixels only horizontally'); }
+  { const g90 = D(run('datamosh', { flow: 'gravity', angle: 90, cover: 100, motion: 12, frames: 6 })); let rowOk = true;
+    for (let i = 0; i < g90.length; i += 4) if (g90[i + 1] !== d0[i + 1]) rowOk = false;
+    ok(rowOk, 'gravity rotated 90° falls sideways'); }
+  ok(!eq(run('datamosh', { trail: 50, cover: 100, frames: 6 }), run('datamosh', { trail: 0, cover: 100, frames: 6 })), 'trail changes the smear');
+  ok(eq(run('datamosh', { trail: 0 }), run('datamosh', {})), 'trail 0 = no trail');
+  // Partner mosh
+  ok(eq(run('partnermosh', { motion: 0, reveal: 0 }), pb) || meanDiff(D(run('partnermosh', { motion: 0, reveal: 0 })), d0) === 0, 'partner mosh with zero motion = identity');
+  { const glitched = run('noise', { amt: 60 }), genv = { ...penv, base: pb }, before = meanDiff(D(glitched), d0);
+    const pm = p => meanDiff(D(run('partnermosh', { partner: 'source', frames: 10, ...p }, 1, genv, glitched)), d0);
+    const still = pm({ motion: 0, reveal: 40, resid: 0 }), want = before * Math.pow(1 - 0.4 * 0.25, 10);
+    ok(Math.abs(still - want) < 2, 'reveal at zero motion fades toward the original exactly (' + still.toFixed(1) + ' vs ' + want.toFixed(1) + ')');
+    const r0 = pm({ reveal: 0, resid: 0 }), rv = pm({ reveal: 40, resid: 0 }), rs = pm({ reveal: 0, resid: 100 });
+    ok(rv < r0 * 0.8, 'reveal pulls the moshed image toward the original (' + r0.toFixed(1) + ' → ' + rv.toFixed(1) + ')');
+    ok(rs < r0, 'residual leaks the original\'s detail back in (' + r0.toFixed(1) + ' → ' + rs.toFixed(1) + ')'); }
+  for (const partner of ['source', 'mirror', 'flip', 'rot']) for (const flow of ['contour', 'bloom', 'both']) {
+    const a = run('partnermosh', { partner, flow }), b = run('partnermosh', { partner, flow });
+    ok(eq(a, b) && meanDiff(D(a), d0) > 0, 'partner mosh ' + partner + '/' + flow + ' deterministic and moves');
+  }
+  ok(!eq(run('partnermosh', { partner: 'mirror' }), run('partnermosh', { partner: 'flip' })), 'different partners give different images');
+  // Slice mosh
+  ok(eq(run('slicemosh', { motion: 0 }), pb), 'slice mosh zero motion = identity');
+  { const changed = o => { let n = 0; for (let i = 0; i < o.length; i += 4) if (o[i] !== d0[i] || o[i + 1] !== d0[i + 1] || o[i + 2] !== d0[i + 2]) n++; return n; };
+    const a = changed(D(run('slicemosh', { extend: 'slice', slices: 3 }, 5))), b = changed(D(run('slicemosh', { extend: 'row', slices: 3 }, 5))), f = changed(D(run('slicemosh', { extend: 'frame', slices: 3 }, 5)));
+    ok(a <= b && b <= f && f > a, 'slice → row → frame damages progressively more (' + a + ' ≤ ' + b + ' ≤ ' + f + ')'); }
+  // worst cases at 1200x900
+  const BW = 1200, BH = 900, big = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
+  const benv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0, base: big };
+  const T = (fx, p) => { const t0 = performance.now(); applyStep(big, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, 1), benv); return performance.now() - t0; };
+  const worst = { 'partner max': T('partnermosh', { frames: 32, blk: 8, resid: 100, reveal: 50, interp: 'smooth' }), 'slice frame max': T('slicemosh', { frames: 24, extend: 'frame', slices: 40, trail: 90 }), 'datamosh trail max': T('datamosh', { frames: 32, cover: 100, trail: 90, resid: 100, flow: 'gravity' }) };
+  for (const [k, ms] of Object.entries(worst)) ok(ms < 4000, k + ' under 4 s (' + ms.toFixed(0) + ' ms)');
+  console.log('mosh-2 worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
+}
+
 // --- Masks (3.3.0): brush strokes + select-by keys, soft compositing
 {
   const { emptyMask, maskActive, rasterStrokes, keyMask, buildMask, maskBBox, sanitizeMask, cloneMask } = await import('../engine/mask.js');
