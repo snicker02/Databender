@@ -16,8 +16,9 @@ import { fitPartner } from './engine/combine.js';
 import { createImageB } from './ui/imageb.js';
 import { createAnimate } from './ui/animate.js';
 import { recordVideo, recordGIF } from './ui/record.js';
+import { frameSteps } from './engine/anim.js';
 
-export const VERSION = '3.5.0';
+export const VERSION = '3.6.0';
 const MAXDIM = 1200, UNDO_CAP = 100;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -469,26 +470,23 @@ $('btnAB').addEventListener('pointerdown', () => setAB(true));
 $('btnPng').addEventListener('click', () => cv.toBlob(b => download(b, stem() + '-databend.png'), 'image/png'));
 // ---------- animation: one step's parameter swept over frames ----------
 async function renderFrames(pl, seq, w, h, push, cancelled) {
-  if (!S.base || !S.steps[pl.step]) throw new Error('nothing to animate');
-  const steps = cloneSteps(S.steps), i = pl.step, st = steps[i], d = def(st.fx);
-  const q = d.params.find(x => x.k === pl.param);
-  const prefix = i === 0 ? S.base : (S.cache[i - 1] || runSteps(S.base, steps.slice(0, i), S.env));
-  const tail = steps.slice(i);
+  const tracks = pl.tracks.filter(t => S.steps[t.step] && S.steps[t.step].fx === t.fx);
+  if (!S.base || !tracks.length) throw new Error('nothing to animate');
+  const steps = cloneSteps(S.steps), i0 = Math.min(...tracks.map(t => t.step));
+  // steps before the first animated one never change: render them once
+  const prefix = i0 === 0 ? S.base : (S.cache[i0 - 1] || runSteps(S.base, steps.slice(0, i0), S.env));
+  const local = tracks.map(t => ({ ...t, step: t.step - i0 })), tail = steps.slice(i0);
   const out = document.createElement('canvas'); out.width = w; out.height = h;
   const g = out.getContext('2d'), tmp = document.createElement('canvas');
   g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-  const last = Math.max(1, pl.n - 1);
+  const memo = new Map();   // ping-pong / hold revisit frames: reuse their bytes (up to ~150 MB)
+  let memoBytes = 0;
   for (let k = 0; k < seq.length; k++) {
     if (cancelled()) return;
     const idx = seq[k];
-    let t = idx / last; if (pl.ease === 'smooth') t = t * t * (3 - 2 * t);
-    if (q) {
-      const stp = q.step || 1;
-      let v = pl.from + (pl.to - pl.from) * t;
-      v = Math.round(v / stp) * stp; v = Math.min(q.max, Math.max(q.min, +v.toFixed(6)));
-      tail[0] = { ...st, p: { ...st.p, [q.k]: v } };
-    } else tail[0] = { ...st, seed: idx === 0 ? st.seed : mixSeed(st.seed, 0xF4A3 + idx) };
-    const res = await decodeFor(runSteps(prefix, tail, S.env));
+    let bytes = memo.get(idx);
+    if (!bytes) { bytes = runSteps(prefix, frameSteps(tail, local, idx, EFFECTS), S.env); if (pl.loop !== 'once' && memoBytes + bytes.length < 150e6) { memo.set(idx, bytes); memoBytes += bytes.length; } }
+    const res = await decodeFor(bytes);
     if (res) {   // an undecodable frame repeats the last good one
       drawInto(tmp, res);
       g.imageSmoothingEnabled = w < tmp.width; g.imageSmoothingQuality = 'high';
@@ -502,6 +500,7 @@ const even = v => Math.max(2, v & ~1);
 async function exportAnim(kind, o) {
   if (!S.base) { toast('load an image first'); return; }
   if (!S.steps.length) { toast('apply an effect first, then animate it'); return; }
+  if (!animate.tracks().length) { toast('add an Animate track first'); return; }
   if (S.busy) { toast('an export is already running'); return; }
   let w = o ? o.w : cv.width, h = o ? o.h : cv.height;
   const cap = kind === 'gif' ? (o ? 1600 : 800) : 3840, s = Math.min(1, cap / Math.max(w, h));

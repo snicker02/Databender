@@ -34,7 +34,7 @@ GitHub Pages serves it as-is.
   - In JPEG mode only the brush applies (as rows of the scan); color/brightness keys need the BMP container.
   - The rectangle **selection** still works with the brush off: drag on the image to limit new steps (or the step you're editing) to a rectangle; it intersects with the mask.
 - **Image B — a second picture.** The **Image B** section loads a second image (file, drop on its thumbnail, the shared shelf, or **Use result** to freeze the current frame). **Swap A ⇄ B** exchanges them; **Fit to A** chooses cover (crop), stretch, contain (black bars) or tile. Changing B re-renders only the steps that read it, and undo covers it. Image B isn't stored in recipes; without one, Combine effects use a mirrored copy of A.
-- **Animate — export a sweep as MP4, WebM or GIF.** Pick a step and one of its settings, a from/to range, frame count, FPS, playback (once, ping-pong, once + hold) and easing. **Frames** on a mosh step gives the frame-by-frame mosh build-up; **Seed** gives a new glitch every frame; **Position** on Glitch wipe is an A-to-B transition. ▶ Preview plays it in the view (Esc stops). Exports are frame-exact: WebCodecs H.264 / VP9 muxed in-app into real .mp4 / .webm files (MediaRecorder fallback), and a built-in GIF encoder (median-cut palette per frame, loops). Also in the top-bar Export panel at any picked size.
+- **Animate — export MP4, WebM or GIF.** Build a list of **tracks**; each sweeps one setting (or the seed) of one step from a value to a value over its own frame range, with its own easing (linear, in-out, in, out), holding its first value before and its last value after. Overlap tracks to animate several effects — or several settings of one effect — at once, or chain them so one runs after another (mosh build-up, then a hue spin, then a glitch wipe to Image B). Global frame count, FPS and playback (once, ping-pong, once + hold). The first track defaults to the frame-by-frame mosh build-up. ▶ Preview plays it in the view (Esc stops). Exports are frame-exact: WebCodecs H.264 / VP9 muxed in-app into real .mp4 / .webm files (MediaRecorder fallback), and a built-in GIF encoder (median-cut palette per frame, loops). Also in the top-bar Export panel at any picked size.
 - **84 effects in 15 groups**:
   - Bytes: noise, bit rotate, XOR, invert, bit crush, byte add, dither, emboss, sine bands
   - Displace: shift, sort, reverse, wave, smear, interlace, ghost
@@ -76,7 +76,7 @@ The shelf code lives in [`snicker02.github.io/shared/bridge.js`](https://github.
 index.html  styles.css  main.js        app shell + wiring (⇄ Shelf hooks at the end of main.js)
 engine/     util.js  bmp.js  jpeg.js   byte helpers, BMP codec + decode-as, JPEG scan/marker safety
             effects.js  audio.js  art.js  glitch.js  mosh.js  combine.js  effect registry (param schemas drive UI, random, recipes)
-            gif.js  mux.js             animated GIF encoder (median cut + LZW), MP4 / WebM muxers for WebCodecs output
+            anim.js  gif.js  mux.js             animation tracks, GIF encoder (median cut + LZW), MP4 / WebM muxers for WebCodecs output
             pipeline.js  mask.js       regions, mask/selection compositing, cached replay, recipes
 ui/         panel.js  stack.js  hex.js  selection.js  mask.js  variations.js  terrain.js  imageb.js  animate.js  record.js
 test/       engine.test.mjs            node test/engine.test.mjs
@@ -89,6 +89,8 @@ test/       engine.test.mjs            node test/engine.test.mjs
 Adding an effect means appending one object to `engine/effects.js`. Its controls, stack summary, random ranges and recipe support come from that object automatically.
 
 ## Changelog
+- **v3.6.0**
+  - **Animate** now uses tracks: animate any number of steps and settings at once, each over its own frame range with its own easing, so effects can overlap or run one after another. Steps before the first animated step render once; ping-pong / hold frames are reused.
 - **v3.5.0**
   - New **Image B** section: a second image from a file, drop, the shared shelf, or the current result; Swap A ⇄ B; four fit modes.
   - **Partner mosh** can now use Image B as its partner.
