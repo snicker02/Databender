@@ -267,7 +267,7 @@ ok(EFFECT_LIST.length >= 40, 'effect count ' + EFFECT_LIST.length);
   { let dam = 0; const o = run('burst', { rate: 100, len: 400, dens: 100 }); for (let i = 0; i < o.length; i++) if (o[i] !== bmp[i]) dam++; ok(dam > 1000, 'burst high rate damages (' + dam + ' bytes)'); }
   // selection containment for every new pixel effect
   const sel = { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.6 }, X0 = Math.floor(0.3 * W), X1 = Math.ceil(0.7 * W), Y0 = Math.floor(0.3 * H), Y1 = Math.ceil(0.6 * H);
-  for (const d of EFFECT_LIST.filter(e => (e.group === 'codec' || e.group === 'signal'))) {
+  for (const d of EFFECT_LIST.filter(e => ['codec', 'signal', 'mosh'].includes(e.group))) {
     const o = D(run(d.id, {}, 4, sel)); let outside = true;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (x >= X0 && x < X1 && y >= Y0 && y < Y1) continue; const i = (y * W + x) * 4; if (o[i] !== d0[i] || o[i + 1] !== d0[i + 1] || o[i + 2] !== d0[i + 2]) outside = false; }
     ok(outside, d.id + ' stays inside selection');
@@ -276,11 +276,58 @@ ok(EFFECT_LIST.length >= 40, 'effect count ' + EFFECT_LIST.length);
   const BW = 1200, BH = 900, big = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
   const benv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0 };
   const times = [];
-  for (const d of EFFECT_LIST.filter(e => ['codec', 'signal', 'mangle'].includes(e.group))) {
+  for (const d of EFFECT_LIST.filter(e => ['codec', 'signal', 'mangle', 'mosh'].includes(e.group))) {
     const t0 = performance.now(); applyStep(big, makeStep(d.id, defaultParams(d), 1), benv); const ms = performance.now() - t0;
     times.push(d.id + ' ' + ms.toFixed(0)); ok(ms < 1500, d.id + ' under 1.5s at 1200x900 (' + ms.toFixed(0) + 'ms)');
   }
   console.log('glitch timings ms @1200x900:', times.join(', '));
+}
+
+// --- Mosh family (3.2.0)
+{
+  const D = o => decodeBMP(o, W, H, {}).data, d0 = D(bmp);
+  const run = (fx, p, seed = 1, sel = null) => applyStep(bmp, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, seed, sel), env);
+  const maxDiff = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+  // backward compatibility: Coherent/Chaotic datamosh renders exactly as in 3.1 (recipes stay identical)
+  {
+    const BW = 97, BH = 61, dd = new Uint8ClampedArray(BW * BH * 4);
+    for (let y = 0; y < BH; y++) for (let x = 0; x < BW; x++) { const i = (y * BW + x) * 4; dd[i] = (x * 9) & 255; dd[i + 1] = (y * 13) & 255; dd[i + 2] = ((x ^ y) * 7) & 255; dd[i + 3] = 255; }
+    const b2 = encodeBMP({ width: BW, height: BH, data: dd }), e2 = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0 };
+    const hsh = b => { let x = 2166136261; for (const v of b) { x ^= v; x = Math.imul(x, 16777619); } return (x >>> 0).toString(16); };
+    const cases = [{}, { flow: 'chaos' }, { blk: 8, motion: 30, frames: 12, cover: 100 }, { flow: 'chaos', blk: 24, motion: 5, frames: 3, cover: 40 }];
+    const want = ['23c0ea4f', '1ca6cf1b', 'bb81aef3', 'd89784f1'];
+    cases.forEach((p, k) => ok(hsh(applyStep(b2, makeStep('datamosh', { ...defaultParams(EFFECTS.datamosh), ...p }, 1000 + k), e2)) === want[k], 'datamosh 3.1 fingerprint ' + k + ' unchanged'));
+  }
+  ok(maxDiff(D(run('datamosh', { refresh: 60, frames: 1, cover: 100 }, 3)), d0) > 0, 'datamosh refresh runs');
+  ok(maxDiff(D(applyStep(bmp, makeStep('datamosh', { ...defaultParams(EFFECTS.datamosh), cover: 100, frames: 4 }, 3), env)), d0) > 0, 'datamosh moves at full coverage');
+  { // refresh 100%: every moving block gets an I-block every frame → back to the source
+    const p = { ...defaultParams(EFFECTS.datamosh), cover: 100, frames: 5 };
+    const full = makeStep('datamosh', p, 7); full.p.refresh = 100; // beyond the UI max on purpose: all blocks refresh
+    ok(maxDiff(D(applyStep(bmp, full, env)), d0) === 0, 'datamosh with every block refreshed = source');
+  }
+  for (const interp of ['block', 'smooth']) ok(maxDiff(D(run('datamosh', { motion: 0, interp })), d0) === 0, 'datamosh zero motion = identity (' + interp + ')');
+  const flows = ['swirl', 'chaos', 'bloom', 'contour', 'radial', 'dir'], outs = flows.map(f => run('datamosh', { flow: f, cover: 100, motion: 8, frames: 4 }, 9));
+  flows.forEach((f, i) => ok(eq(outs[i], run('datamosh', { flow: f, cover: 100, motion: 8, frames: 4 }, 9)), 'datamosh ' + f + ' deterministic'));
+  ok(new Set(outs.map(o => o.join(','))).size === flows.length, 'every datamosh vector mode gives a different image');
+  ok(!eq(run('datamosh', { angle: 90, flow: 'dir', cover: 100 }), run('datamosh', { angle: 0, flow: 'dir', cover: 100 })), 'angle rotates the vectors');
+  ok(!eq(run('datamosh', { interp: 'smooth', cover: 100 }), run('datamosh', { interp: 'block', cover: 100 })), 'smooth field differs from blocky');
+  ok(!eq(run('datamosh', { resid: 60, cover: 100 }), run('datamosh', { resid: 0, cover: 100 })), 'residual leaks source detail');
+  for (const field of ['curl', 'contour', 'bloom', 'vortex', 'wind']) for (const interp of ['sharp', 'soft']) {
+    ok(maxDiff(D(run('flowmelt', { field, interp, speed: 0 })), d0) === 0, 'flow melt speed 0 = identity (' + field + '/' + interp + ')');
+    ok(maxDiff(D(run('flowmelt', { field, interp })), d0) > 0, 'flow melt moves (' + field + '/' + interp + ')');
+  }
+  ok(maxDiff(D(run('blocktrails', {})), d0) > 0, 'block trails stamp');
+  // block trails only ever copy source pixels: every output pixel equals some source pixel
+  { const o = D(run('blocktrails', { count: 20 })), set = new Set(); for (let i = 0; i < d0.length; i += 4) set.add((d0[i] << 16) | (d0[i + 1] << 8) | d0[i + 2]);
+    let all = true; for (let i = 0; i < o.length; i += 4) if (!set.has((o[i] << 16) | (o[i + 1] << 8) | o[i + 2])) all = false; ok(all, 'block trails only copy existing pixels'); }
+  // worst-case timings at max settings, 1200x900
+  const BW = 1200, BH = 900, big = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
+  const benv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0 };
+  const T = (fx, p) => { const t0 = performance.now(); applyStep(big, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, 1), benv); return performance.now() - t0; };
+  const worst = { 'datamosh max': T('datamosh', { frames: 32, cover: 100, motion: 96, resid: 100, refresh: 60 }), 'datamosh smooth max': T('datamosh', { frames: 32, cover: 100, interp: 'smooth', blk: 8, resid: 100 }),
+    'flowmelt soft 40': T('flowmelt', { interp: 'soft', steps: 40 }), 'flowmelt contour 40': T('flowmelt', { field: 'contour', steps: 40, scale: 400 }), 'blocktrails max': T('blocktrails', { count: 40, size: 160, copies: 80 }) };
+  for (const [k, ms] of Object.entries(worst)) ok(ms < 4000, k + ' under 4 s worst case (' + ms.toFixed(0) + ' ms)');
+  console.log('mosh worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
 }
 
 // --- UI fit: in a snicker-kit palette column a slider's label + widest readout must fit (~15 chars)

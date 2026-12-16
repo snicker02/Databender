@@ -28,12 +28,13 @@ GitHub Pages serves it as-is.
   - Length-preserving effects are composited into the exact rectangle.
   - Length-changing effects run on that row band.
   - In JPEG mode the rectangle maps to a proportional slice of the scan.
-- **72 effects in 13 groups**:
+- **74 effects in 14 groups**:
   - Bytes: noise, bit rotate, XOR, invert, bit crush, byte add, dither, emboss, sine bands
   - Displace: shift, sort, reverse, wave, smear, interlace, ghost
   - Channels: corrupt, RGB split, swap, hue
   - Pixel sort
-  - Codec: JPEG crush (real 8×8 DCT, IJG quant tables, corrupted coefficients, DC drift, 4:2:0 chroma), chroma bleed, datamosh (macroblocks reuse motion vectors over stale frames), packet loss (smear / green / gray / shift fills), Bayer error (wrong-pattern demosaic), palette glitch (k-means indexed color with LZW-style index shifts)
+  - Codec: JPEG crush (real 8×8 DCT, IJG quant tables, corrupted coefficients, DC drift, 4:2:0 chroma), chroma bleed, packet loss (smear / green / gray / shift fills), Bayer error (wrong-pattern demosaic), palette glitch (k-means indexed color with LZW-style index shifts)
+  - Mosh: **datamosh** (macroblocks reuse their motion vectors over stale frames; vectors coherent, chaotic, brightness bloom, along edges, radial/spiral or directional, rotated by Angle; I-frame refresh, residual ghosting, blocky or smooth motion field), **flow melt** (per-pixel datamosh along curl-noise, edge, bloom, vortex or wind fields; sharp or soft sampling), **block trails** (a block stamped along a straight or curved path — the frozen-desktop window drag)
   - Signal: VHS (chroma delay, wobble, tracking band, dropouts, head-switch skew), glitch bands (torn bands with RGB split and color hits), pixel stretch (full-frame or slits, 4 directions), bit-plane shift (shift / XOR / drop / flip one bit), slant tear (wrong-stride bands that wrap into neighboring rows)
   - Art · colour: gradient map (12 palettes, cycles/phase for psychedelic banding), duotone, solar curves (folded cosine tone curves, chrome/liquid metal)
   - Art · form: kaleidoscope/mirror, twirl, radial chroma (zoom/spin), self-displace, pixel drip, crystallize/shatter (Voronoi, stained-glass grout), quadtree mosaic, halftone (ink/light/colour), CRT scanlines, neon edges (source/white/rainbow-by-direction), topographic contours, bloom
@@ -77,6 +78,10 @@ test/       engine.test.mjs            node test/engine.test.mjs
 Adding an effect means appending one object to `engine/effects.js`. Its controls, stack summary, random ranges and recipe support come from that object automatically.
 
 ## Changelog
+- **v3.2.0**
+  - New **Mosh** section. **Datamosh** moved here and gained motion types — Bloom (out of bright areas), Contour (along edges), Radial / spiral, Directional — plus Angle (rotates any of them), Refresh (I-frame blocks reset the smear), Residual (ghost outlines of the source leak back in), a Smooth (non-blocky) motion field, and up to 32 frames / 96 px motion. Coherent and Chaotic render exactly as before, so old recipes are unchanged.
+  - New **Flow melt**: datamosh per pixel, dragged along a curl-noise, edge, brightness-bloom, vortex or wind field.
+  - New **Block trails**: blocks stamped along a path like a window dragged across a frozen desktop.
 - **v3.1.1**
   - Fix: rows of choice buttons (Axis, Fill, Overflow, Style, …) ran past the edge of their card in the palettes, hiding the last options. They now wrap onto a second line when the column is narrow.
   - On phones held sideways, effect cards go one per row so labels aren't cut off.
