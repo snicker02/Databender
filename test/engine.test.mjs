@@ -690,5 +690,20 @@ for (const d of EFFECT_LIST.filter(e => e.group)) for (const q of d.params) {
   ok(sequence(4, 10, 'once').join() === '0,1,2,3' && sequence(4, 10, 'pingpong').join() === '0,1,2,3,2,1' && sequence(3, 2, 'hold').join() === '0,1,2,2,2', 'sequence modes');
 }
 
+
+// --- cache-busting: every relative module import carries ?v=<VERSION> (run tools/set-version.mjs to bump)
+{
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const here = new URL('..', import.meta.url), read = f => readFileSync(new URL(f, here), 'utf8');
+  const ver = read('main.js').match(/export const VERSION = '([^']+)'/)[1];
+  const files = ['main.js', ...['engine', 'ui'].flatMap(d => readdirSync(new URL(d + '/', here)).filter(f => f.endsWith('.js')).map(f => d + '/' + f))];
+  const bad = [];
+  for (const f of files) for (const m of read(f).matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) if (!m[1].endsWith('.js?v=' + ver)) bad.push(f + ' → ' + m[1]);
+  ok(bad.length === 0, 'every module import is stamped ?v=' + ver + (bad.length ? ': ' + bad.slice(0, 3).join(', ') : ''));
+  const html = read('index.html');
+  ok(['styles.css', 'main.js', 'ui/kit-glue.js'].every(f => html.includes(f + '?v=' + ver)), 'index.html loads styles, main and kit-glue at ?v=' + ver);
+  ok(read('ui/kit-glue.js').includes("version: '" + ver + "'"), 'kit header version = ' + ver);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

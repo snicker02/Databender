@@ -90,7 +90,13 @@ test/       engine.test.mjs            node test/engine.test.mjs
 
 Adding an effect means appending one object to `engine/effects.js`. Its controls, stack summary, random ranges and recipe support come from that object automatically.
 
+## Releasing
+
+`node tools/set-version.mjs X.Y.Z` sets the version in `main.js`, the kit header and `index.html`, and stamps every relative module import with `?v=X.Y.Z`. Without the stamp, browsers may combine a new `main.js` with cached older modules for up to 10 minutes after a deploy. `node test/engine.test.mjs` fails if any import is missing the stamp.
+
 ## Changelog
+- **v3.8.1**
+  - Fix: after an update, browsers could run the new `main.js` with cached older effect files for up to 10 minutes (GitHub Pages' cache time), so new effects didn't show. Every module import is now versioned (`?v=`), so an update loads all-new files together. Release step: `node tools/set-version.mjs X.Y.Z` sets the version everywhere.
 - **v3.8.0**
   - Four new **Mosh** effects: **Chroma mosh** (colour slides off sharp brightness; can take Image B's colour), **Ghost mosh** (B-frame forward/backward ghosts), **Quadtree mosh** (variable block-size partitions, with an optional grid), **Field mosh** (interlaced fields torn apart).
   - **Datamosh** gets three camera-style vector modes: Camera zoom, Camera spin, Ripple. Old recipes render exactly as before.

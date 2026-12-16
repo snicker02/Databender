@@ -11,12 +11,12 @@
 //
 // kind: 'stream' works on any container; 'pixel' needs BMP pixel alignment.
 // len:  true if the effect can change file length (selection then uses a row band).
-import { clamp, keyToBytes, parseHex, lum } from './util.js';
-import { AUDIO_EFFECTS } from './audio.js';
-import { ART_EFFECTS } from './art.js';
-import { GLITCH_EFFECTS } from './glitch.js';
-import { MOSH_EFFECTS } from './mosh.js';
-import { COMBINE_EFFECTS } from './combine.js';
+import { clamp, keyToBytes, parseHex, lum } from './util.js?v=3.8.1';
+import { AUDIO_EFFECTS } from './audio.js?v=3.8.1';
+import { ART_EFFECTS } from './art.js?v=3.8.1';
+import { GLITCH_EFFECTS } from './glitch.js?v=3.8.1';
+import { MOSH_EFFECTS } from './mosh.js?v=3.8.1';
+import { COMBINE_EFFECTS } from './combine.js?v=3.8.1';
 
 export const GROUPS = [
   ['bytes', 'Bytes', 'noise · bit ops · math'],

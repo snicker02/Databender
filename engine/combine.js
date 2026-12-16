@@ -2,7 +2,7 @@
 // B reaches effects as ctx.partner: display-order RGB, same W×H as A. With no B loaded, effects
 // fall back to a mirrored copy of A so a recipe never breaks (the UI says so when you apply one).
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { art, lumAt, mir, copyPx, boxBlur } from './art.js';
+import { art, lumAt, mir, copyPx, boxBlur } from './art.js?v=3.8.1';
 
 const pct = v => v + '%';
 const px = v => v + ' px';

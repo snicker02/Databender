@@ -1,7 +1,7 @@
 // Audacity-style databending: treat the byte region as a PCM signal.
 // u8  = unsigned 8-bit (each byte one sample; BGR interleave → colour bleed)
 // s16 = signed 16-bit little-endian (byte pairs; coarser, harsher artifacts)
-import { clamp } from './util.js';
+import { clamp } from './util.js?v=3.8.1';
 
 function read(b, s, e, fmt) {
   if (fmt === 's16') {
