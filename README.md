@@ -71,11 +71,16 @@ engine/     util.js  bmp.js  jpeg.js   byte helpers, BMP codec + decode-as, JPEG
 ui/         panel.js  stack.js  hex.js  selection.js  variations.js  terrain.js
 test/       engine.test.mjs            node test/engine.test.mjs
             browser_test.py            Playwright end-to-end (needs Chrome)
+            overflow_test.py           Playwright layout check: nothing cut off in any palette or tab
 ```
 
 Adding an effect means appending one object to `engine/effects.js`. Its controls, stack summary, random ranges and recipe support come from that object automatically.
 
 ## Changelog
+- **v3.1.1**
+  - Fix: rows of choice buttons (Axis, Fill, Overflow, Style, …) ran past the edge of their card in the palettes, hiding the last options. They now wrap onto a second line when the column is narrow.
+  - On phones held sideways, effect cards go one per row so labels aren't cut off.
+  - New `test/overflow_test.py` opens every palette (1440×900, 1280×800) and every phone tab (390×844, 844×390) and fails if any control is cut off.
 - **v3.1.0**
   - 16 new glitch effects in three new sections: **Codec** (JPEG crush, chroma bleed, datamosh, packet loss, Bayer error, palette glitch), **Signal** (VHS, glitch bands, pixel stretch, bit-plane shift, slant tear) and **File mangling** (WordPad effect, text re-encode, endian swap, deinterleave, burst errors — these also work in JPEG mode).
   - JPEG random/variations treat burst errors and the WordPad effect as sparse, so they can run over the whole scan.
