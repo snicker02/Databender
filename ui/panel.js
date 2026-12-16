@@ -38,8 +38,12 @@ export function buildRack(container, handlers) {
     for (const q of def.params) {
       const ctl = h('div', 'ctl');
       if (q.t === 'range') {
-        const lab = h('div', 'lab', `${esc(q.label)} <b></b>`), out = lab.querySelector('b');
+        // .val marks the readout so snicker-kit keeps it out of the label and shows it (with units) as the value
+        const lab = h('div', 'lab', `${esc(q.label)} <b class="val"></b>`), out = lab.querySelector('b');
         const inp = h('input'); inp.type = 'range'; inp.min = q.min; inp.max = q.max; inp.step = q.step || 1; inp.value = q.def;
+        // full-width kit cell when the label plus its widest readout would be cut off
+        const widest = Math.max(...[q.min, q.max, q.def].map(v => String(q.fmt ? q.fmt(v) : v).length));
+        if (q.label.length > 12 || q.label.length + widest > 15) ctl.dataset.wide = '';
         const show = v => { out.textContent = q.fmt ? q.fmt(v) : v; };
         inp.addEventListener('input', () => { values[q.k] = +inp.value; show(inp.value); emit(); });
         setters[q.k] = v => { inp.value = v; values[q.k] = +inp.value; show(inp.value); };

@@ -6,7 +6,7 @@ const pct = v => v + '%';
 const deg = v => v + '°';
 
 // ---------- image bridge ----------
-function readImg(b, c) {
+export function readImg(b, c) {
   const W = c.W, H = c.H, px = new Uint8ClampedArray(W * H * 3), len = b.length;
   for (let y = 0; y < H; y++) {
     const base = c.off + (H - 1 - y) * c.stride;
@@ -17,7 +17,7 @@ function readImg(b, c) {
   }
   return px;
 }
-function writeImg(o, c, px) {
+export function writeImg(o, c, px) {
   const W = c.W, H = c.H, len = o.length;
   for (let r = c.r0; r < c.r1; r++) {
     const y = H - 1 - r, base = c.off + r * c.stride;
@@ -28,22 +28,22 @@ function writeImg(o, c, px) {
   }
 }
 /** Wrap an image-space kernel fn(src, p, c, W, H) -> dst into an effect apply(). */
-const art = fn => function (b, p, c) {
+export const art = fn => function (b, p, c) {
   if (c.W < 2 || c.H < 2) return b.slice();
   const o = b.slice();
   writeImg(o, c, fn(readImg(b, c), p, c, c.W, c.H));
   return o;
 };
 
-const lumAt = (s, i) => 0.299 * s[i] + 0.587 * s[i + 1] + 0.114 * s[i + 2];
+export const lumAt = (s, i) => 0.299 * s[i] + 0.587 * s[i + 1] + 0.114 * s[i + 2];
 /** Mirrored repeat — sampling outside the frame reflects instead of clamping. */
-function mir(v, n) {
+export function mir(v, n) {
   if (n <= 1) return 0;
   const per = 2 * n - 2; let k = Math.round(v) % per; if (k < 0) k += per;
   return k < n ? k : per - k;
 }
-const cl = (v, n) => (v < 0 ? 0 : v > n - 1 ? n - 1 : Math.round(v));
-function copyPx(d, i, s, j) { d[i] = s[j]; d[i + 1] = s[j + 1]; d[i + 2] = s[j + 2]; }
+export const cl = (v, n) => (v < 0 ? 0 : v > n - 1 ? n - 1 : Math.round(v));
+export function copyPx(d, i, s, j) { d[i] = s[j]; d[i + 1] = s[j + 1]; d[i + 2] = s[j + 2]; }
 function hsl(h, s, l) {
   h = (((h % 360) + 360) % 360) / 360;
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
@@ -91,7 +91,7 @@ function irisLut(b64) {
 }
 
 // ---------- blur helper (bloom) ----------
-function boxBlur(a, W, H, r) {
+export function boxBlur(a, W, H, r) {
   const tmp = new Float32Array(a.length), inv = 1 / (2 * r + 1);
   for (let y = 0; y < H; y++) {                           // horizontal → tmp
     const row = y * W; let s = 0;
@@ -133,7 +133,7 @@ export const ART_EFFECTS = [
     }) },
   { id: 'duotone', name: 'Duotone', group: 'artcolour', kind: 'pixel', hint: 'Two-ink print: shadow hue → highlight hue.',
     params: [{ k: 'sh', t: 'range', label: 'Shadow hue', min: 0, max: 360, def: 250, fmt: deg, rnd: [0, 360] },
-      { k: 'hh', t: 'range', label: 'Highlight hue', min: 0, max: 360, def: 40, fmt: deg, rnd: [0, 360] },
+      { k: 'hh', t: 'range', label: 'Light hue', min: 0, max: 360, def: 40, fmt: deg, rnd: [0, 360] },
       { k: 'con', t: 'range', label: 'Contrast', min: 50, max: 300, def: 130, fmt: pct, rnd: [90, 200] },
       { k: 'mix', t: 'range', label: 'Mix', min: 0, max: 100, def: 100, fmt: pct, rnd: [70, 100] }],
     apply: art((s, p) => {

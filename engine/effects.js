@@ -14,15 +14,19 @@
 import { clamp, keyToBytes, parseHex, lum } from './util.js';
 import { AUDIO_EFFECTS } from './audio.js';
 import { ART_EFFECTS } from './art.js';
+import { GLITCH_EFFECTS } from './glitch.js';
 
 export const GROUPS = [
   ['bytes', 'Bytes', 'noise · bit ops · math'],
   ['displace', 'Displace', 'shift · sort · wave'],
   ['channels', 'Channels', 'bgr targeting'],
   ['sort', 'Pixel sort', 'keeps colour'],
+  ['codec', 'Codec', 'jpeg crush · datamosh · packet loss'],
+  ['signal', 'Signal', 'vhs · glitch bands · stretch'],
   ['artcolour', 'Art · colour', 'gradient map · duotone · curves'],
   ['artform', 'Art · form', 'kaleido · halftone · shatter'],
   ['find', 'Find / replace', 'byte patterns'],
+  ['mangle', 'File mangling', 'wordpad · utf-8 · endian · bursts'],
   ['struct', 'Structural', 'shear · echo · move'],
   ['chunk', 'Chunk (manual)', 'move · rotate · carve'],
   ['audio', 'Audio', 'audacity-style dsp'],
@@ -304,6 +308,7 @@ const LIST = [
     apply(b, p, c) { const { ss, sl } = chunkBounds({ ...p, dst: 0 }, c), o = b.slice(); o.subarray(ss, ss + sl).reverse(); return o; } },
 
   ...ART_EFFECTS,
+  ...GLITCH_EFFECTS,
   ...AUDIO_EFFECTS,
 
   // ================= HIDDEN =================

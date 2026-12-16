@@ -28,14 +28,17 @@ GitHub Pages serves it as-is.
   - Length-preserving effects are composited into the exact rectangle.
   - Length-changing effects run on that row band.
   - In JPEG mode the rectangle maps to a proportional slice of the scan.
-- **55 effects in 10 groups**:
+- **72 effects in 13 groups**:
   - Bytes: noise, bit rotate, XOR, invert, bit crush, byte add, dither, emboss, sine bands
   - Displace: shift, sort, reverse, wave, smear, interlace, ghost
   - Channels: corrupt, RGB split, swap, hue
   - Pixel sort
+  - Codec: JPEG crush (real 8×8 DCT, IJG quant tables, corrupted coefficients, DC drift, 4:2:0 chroma), chroma bleed, datamosh (macroblocks reuse motion vectors over stale frames), packet loss (smear / green / gray / shift fills), Bayer error (wrong-pattern demosaic), palette glitch (k-means indexed color with LZW-style index shifts)
+  - Signal: VHS (chroma delay, wobble, tracking band, dropouts, head-switch skew), glitch bands (torn bands with RGB split and color hits), pixel stretch (full-frame or slits, 4 directions), bit-plane shift (shift / XOR / drop / flip one bit), slant tear (wrong-stride bands that wrap into neighboring rows)
   - Art · colour: gradient map (12 palettes, cycles/phase for psychedelic banding), duotone, solar curves (folded cosine tone curves, chrome/liquid metal)
   - Art · form: kaleidoscope/mirror, twirl, radial chroma (zoom/spin), self-displace, pixel drip, crystallize/shatter (Voronoi, stained-glass grout), quadtree mosaic, halftone (ink/light/colour), CRT scanlines, neon edges (source/white/rainbow-by-direction), topographic contours, bloom
   - Find/replace
+  - File mangling (also on JPEG scans): WordPad effect (LF→CRLF, CR→CRLF, BEL→space), text re-encode (Latin-1→UTF-8, bad UTF-8→U+FFFD, 7-bit strip), endian swap (16/32/64-bit), deinterleave / interleave planes, burst errors (Gilbert–Elliott channel)
   - Structural: echo, move, carve, row jitter, stutter, slice/block shuffle
   - Manual chunk: move/echo/carve/rotate/reverse
   - Audio, Audacity-style on u8 or s16 samples: echo, reverb, amplify/distort (clip/wrap/fold), low-pass, high-pass, tremolo, decimate
@@ -63,7 +66,7 @@ The shelf code lives in [`snicker02.github.io/shared/bridge.js`](https://github.
 ```
 index.html  styles.css  main.js        app shell + wiring (⇄ Shelf hooks at the end of main.js)
 engine/     util.js  bmp.js  jpeg.js   byte helpers, BMP codec + decode-as, JPEG scan/marker safety
-            effects.js  audio.js  art.js  effect registry (param schemas drive UI, random, recipes)
+            effects.js  audio.js  art.js  glitch.js  effect registry (param schemas drive UI, random, recipes)
             pipeline.js                regions, selection compositing, cached replay, recipes
 ui/         panel.js  stack.js  hex.js  selection.js  variations.js  terrain.js
 test/       engine.test.mjs            node test/engine.test.mjs
@@ -73,6 +76,12 @@ test/       engine.test.mjs            node test/engine.test.mjs
 Adding an effect means appending one object to `engine/effects.js`. Its controls, stack summary, random ranges and recipe support come from that object automatically.
 
 ## Changelog
+- **v3.1.0**
+  - 16 new glitch effects in three new sections: **Codec** (JPEG crush, chroma bleed, datamosh, packet loss, Bayer error, palette glitch), **Signal** (VHS, glitch bands, pixel stretch, bit-plane shift, slant tear) and **File mangling** (WordPad effect, text re-encode, endian swap, deinterleave, burst errors — these also work in JPEG mode).
+  - JPEG random/variations treat burst errors and the WordPad effect as sparse, so they can run over the whole scan.
+  - Fix: slider labels in the kit palettes no longer show a frozen copy of the default value (e.g. “Coef errors 15%” while the slider read 40%). The readout is now the kit's value field, with units. Long labels were shortened so none are cut off in a palette column; an engine test keeps it that way.
+  - JPEG crush adds coefficient errors after dequantization, so damage looks the same at any quality.
+  - `test/browser_test.py` can run offline: `SITE_DIR=<clone of snicker02.github.io>` serves the kit, shelf and gradients from disk.
 - **v3.0.1**
   - Survives GPU context loss in the 3D terrain view: the program and buffers are rebuilt and the terrain re-meshed when the browser restores the context (common on phones after switching apps).
 - **v3.0.0**
