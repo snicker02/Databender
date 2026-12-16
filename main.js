@@ -13,7 +13,7 @@ import { createVariations } from './ui/variations.js';
 import { createMaskUI } from './ui/mask.js';
 import { emptyMask, cloneMask, maskActive, buildMask } from './engine/mask.js';
 
-export const VERSION = '3.3.0';
+export const VERSION = '3.4.0';
 const MAXDIM = 1200, UNDO_CAP = 100;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -114,7 +114,7 @@ function buildEnv(base) {
   if (S.fmt === 'jpeg') return { fmt: 'jpeg', W: src.W, H: src.H, off: 0, stride: src.W * 3, protect: S.protect, scanStart: jpegLayout(base).scanStart };
   let W = src.W, H = src.H, off = BMP_HEADER;
   if (src.raw.bmp) { const inf = bmpInfo(base); W = inf.w; H = inf.h; off = inf.off; }
-  return { fmt: 'bmp', W, H, off, stride: geom(W).stride, protect: S.protect, scanStart: 0 };
+  return { fmt: 'bmp', W, H, off, stride: geom(W).stride, protect: S.protect, scanStart: 0, base };
 }
 async function rebase() {
   if (!S.src) return;

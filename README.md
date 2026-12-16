@@ -33,13 +33,13 @@ GitHub Pages serves it as-is.
   - Keys: **B** brush on/off · **X** paint ⇄ erase · **[ ]** size · **I** pick a color · **Esc** cancel picking.
   - In JPEG mode only the brush applies (as rows of the scan); color/brightness keys need the BMP container.
   - The rectangle **selection** still works with the brush off: drag on the image to limit new steps (or the step you're editing) to a rectangle; it intersects with the mask.
-- **74 effects in 14 groups**:
+- **76 effects in 14 groups**:
   - Bytes: noise, bit rotate, XOR, invert, bit crush, byte add, dither, emboss, sine bands
   - Displace: shift, sort, reverse, wave, smear, interlace, ghost
   - Channels: corrupt, RGB split, swap, hue
   - Pixel sort
   - Codec: JPEG crush (real 8×8 DCT, IJG quant tables, corrupted coefficients, DC drift, 4:2:0 chroma), chroma bleed, packet loss (smear / green / gray / shift fills), Bayer error (wrong-pattern demosaic), palette glitch (k-means indexed color with LZW-style index shifts)
-  - Mosh: **datamosh** (macroblocks reuse their motion vectors over stale frames; vectors coherent, chaotic, brightness bloom, along edges, radial/spiral or directional, rotated by Angle; I-frame refresh, residual ghosting, blocky or smooth motion field), **flow melt** (per-pixel datamosh along curl-noise, edge, bloom, vortex or wind fields; sharp or soft sampling), **block trails** (a block stamped along a straight or curved path — the frozen-desktop window drag)
+  - Mosh: **datamosh** (macroblocks reuse their motion vectors over stale frames; vectors coherent, chaotic, brightness bloom, along edges, radial/spiral, directional, gravity (bright blocks fall) or shear (rows slide), rotated by Angle; I-frame refresh, residual ghosting, trail (translucent smear), blocky or smooth motion field), **partner mosh** (transition mosh: a partner image — the unglitched original, or a mirrored / flipped / rotated copy — drives the motion and leaks its detail in, so its shapes surface out of the current pixels), **slice mosh** (broken-decoder concealment: runs of lost macroblocks drag with stale motion, optionally to the end of the row or frame), **flow melt** (per-pixel datamosh along curl-noise, edge, bloom, vortex or wind fields; sharp or soft sampling), **block trails** (a block stamped along a straight or curved path — the frozen-desktop window drag)
   - Signal: VHS (chroma delay, wobble, tracking band, dropouts, head-switch skew), glitch bands (torn bands with RGB split and color hits), pixel stretch (full-frame or slits, 4 directions), bit-plane shift (shift / XOR / drop / flip one bit), slant tear (wrong-stride bands that wrap into neighboring rows)
   - Art · colour: gradient map (12 palettes, cycles/phase for psychedelic banding), duotone, solar curves (folded cosine tone curves, chrome/liquid metal)
   - Art · form: kaleidoscope/mirror, twirl, radial chroma (zoom/spin), self-displace, pixel drip, crystallize/shatter (Voronoi, stained-glass grout), quadtree mosaic, halftone (ink/light/colour), CRT scanlines, neon edges (source/white/rainbow-by-direction), topographic contours, bloom
@@ -84,6 +84,11 @@ test/       engine.test.mjs            node test/engine.test.mjs
 Adding an effect means appending one object to `engine/effects.js`. Its controls, stack summary, random ranges and recipe support come from that object automatically.
 
 ## Changelog
+- **v3.4.0**
+  - **Datamosh**: new Gravity (bright blocks fall; Angle turns the fall) and Shear (rows slide) vectors, and **Trail**, which ghosts each frame over the last for translucent smears.
+  - New **Partner mosh**: transition-style datamosh. A partner image drives the motion and leaks its detail in; with *Original image* as the partner, your picture re-emerges out of a heavily glitched stack.
+  - New **Slice mosh**: broken-decoder concealment — runs of lost macroblocks drag with stale motion, to the end of the slice, row or frame.
+  - Datamosh internals refactored into shared helpers; Coherent / Chaotic output is unchanged (fingerprint tests).
 - **v3.3.0**
   - New **Mask** section: brush (paint / erase, size, hardness), select by color (eyedropper), brightness, hue, saturation or edges, combine, feather, invert, and a rubylith overlay. Each step keeps its own mask, recipes and undo include it, and editing a step lets you paint its effect in or out live.
   - Effects now blend by soft mask weight; the rectangle selection still works and intersects with the mask.

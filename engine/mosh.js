@@ -1,8 +1,11 @@
-// Mosh family: motion-vector glitches. Datamosh (macroblocks reusing motion vectors over stale
-// frames), Flow melt (the same idea per pixel, along a smooth field) and Block trails (a block
-// stamped along a path, like a dragged window on a frozen desktop).
+// Mosh family: motion-vector glitches.
+//  - Datamosh: macroblocks keep reusing their motion vectors over stale frames
+//  - Partner mosh: a partner image drives the vectors and leaks its detail in (transition mosh)
+//  - Slice mosh: lost slices concealed with stale motion, like a broken decoder
+//  - Flow melt: the same idea per pixel, along a smooth field
+//  - Block trails: a block stamped along a path, like a dragged window on a frozen desktop
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { art, lumAt, mir, copyPx, boxBlur } from './art.js';
+import { art, lumAt, mir, copyPx, boxBlur, readImg } from './art.js';
 
 const pct = v => v + '%';
 const px = v => v + ' px';
@@ -17,6 +20,71 @@ function blockLum(s, W, H, B, bw, bh) {
   for (let y = 0; y < H; y++) { const by = (y / B) | 0; for (let x = 0; x < W; x++) { const k = by * bw + ((x / B) | 0); L[k] += lumAt(s, (y * W + x) * 3); N[k]++; } }
   for (let k = 0; k < L.length; k++) L[k] /= N[k] || 1;
   return L;
+}
+/** Clamped lookup into a block grid. */
+const gridAt = (L, bw, bh) => (bx, by) => L[Math.min(bh - 1, Math.max(0, by)) * bw + Math.min(bw - 1, Math.max(0, bx))];
+/** Largest block-luminance gradient (for normalizing bloom/contour vectors). */
+function gradMax(g, bw, bh) {
+  let m = 0;
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) m = Math.max(m, Math.hypot(g(bx + 1, by) - g(bx - 1, by), g(bx, by + 1) - g(bx, by - 1)));
+  return m || 1;
+}
+
+/**
+ * Gather map from block vectors: pixel i takes pixel src[i] of the previous frame.
+ * Blocky = each covered block moves rigidly by its rounded vector; Smooth = vectors (masked by
+ * coverage) blended bilinearly per pixel, so the drag is liquid with no block edges.
+ */
+function srcMap(FX, FY, on, W, H, B, bw, bh, smooth) {
+  const n = bw * bh, src = new Int32Array(W * H);
+  if (smooth) {
+    const VX = new Float32Array(n), VY = new Float32Array(n);
+    for (let k = 0; k < n; k++) { VX[k] = on[k] ? FX[k] : 0; VY[k] = on[k] ? FY[k] : 0; }
+    for (let y = 0; y < H; y++) {
+      let gy = (y + 0.5) / B - 0.5; gy = gy < 0 ? 0 : gy > bh - 1 ? bh - 1 : gy; const y0 = gy | 0, y1 = Math.min(bh - 1, y0 + 1), fy = gy - y0;
+      for (let x = 0; x < W; x++) {
+        let gx = (x + 0.5) / B - 0.5; gx = gx < 0 ? 0 : gx > bw - 1 ? bw - 1 : gx; const x0 = gx | 0, x1 = Math.min(bw - 1, x0 + 1), fx = gx - x0;
+        const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+        const vx = VX[y0 * bw + x0] * w00 + VX[y0 * bw + x1] * w10 + VX[y1 * bw + x0] * w01 + VX[y1 * bw + x1] * w11;
+        const vy = VY[y0 * bw + x0] * w00 + VY[y0 * bw + x1] * w10 + VY[y1 * bw + x0] * w01 + VY[y1 * bw + x1] * w11;
+        src[y * W + x] = mir(y - vy, H) * W + mir(x - vx, W);
+      }
+    }
+  } else {
+    for (let i = 0; i < src.length; i++) src[i] = i;
+    for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+      const k = by * bw + bx; if (!on[k]) continue;
+      const vx = Math.round(FX[k]), vy = Math.round(FY[k]);
+      for (let y = by * B; y < Math.min(H, by * B + B); y++) for (let x = bx * B; x < Math.min(W, bx * B + B); x++) src[y * W + x] = mir(y - vy, H) * W + mir(x - vx, W);
+    }
+  }
+  return src;
+}
+
+/**
+ * Run P-frames: each frame gathers through `src`, then optionally
+ *  trail    – ghost the previous frame over moved pixels (translucent smear)
+ *  resid    – leak residual detail of image R (what the vectors can't explain) → outlines of R
+ *  reveal   – fade toward image R (the incoming clip's I-frame)
+ *  refresh  – per frame, some covered blocks get a clean block from `fresh` (intra-refresh)
+ */
+function runFrames(s, src, frames, o) {
+  const N = src.length, { trail = 0, resid = 0, R = s, reveal = 0, refresh = 0, fresh = s, r, on, B, bw, W, H } = o;
+  let cur = s.slice();
+  for (let f = 0; f < frames; f++) {
+    const nxt = new Uint8ClampedArray(cur.length);
+    for (let i = 0; i < N; i++) copyPx(nxt, i * 3, cur, src[i] * 3);
+    if (trail > 0) for (let i = 0; i < N; i++) { if (src[i] === i) continue; const a = i * 3; nxt[a] += trail * (cur[a] - nxt[a]); nxt[a + 1] += trail * (cur[a + 1] - nxt[a + 1]); nxt[a + 2] += trail * (cur[a + 2] - nxt[a + 2]); }
+    if (resid > 0) for (let i = 0; i < N; i++) { const a = i * 3, b = src[i] * 3; if (a === b) continue; nxt[a] += resid * (R[a] - R[b]); nxt[a + 1] += resid * (R[a + 1] - R[b + 1]); nxt[a + 2] += resid * (R[a + 2] - R[b + 2]); }
+    if (reveal > 0) for (let a = 0; a < nxt.length; a++) nxt[a] += reveal * (R[a] - nxt[a]);
+    if (refresh > 0) for (let k = 0; k < on.length; k++) {
+      if (!on[k] || r() >= refresh) continue;
+      const bx = k % bw, by = (k / bw) | 0;
+      for (let y = by * B; y < Math.min(H, by * B + B); y++) { const a = (y * W + bx * B) * 3, z = (y * W + Math.min(W, bx * B + B)) * 3; nxt.set(fresh.subarray(a, z), a); }
+    }
+    cur = nxt;
+  }
+  return cur;
 }
 
 // ---------- Flow melt fields: unit-scale vectors (max |v| = 1) per pixel ----------
@@ -49,90 +117,109 @@ function normalize(VX, VY) {
   m = Math.sqrt(m) || 1; for (let i = 0; i < VX.length; i++) { VX[i] /= m; VY[i] /= m; }
 }
 
+/** Partner image for Partner mosh, display-order RGB. */
+function partnerImage(kind, s, c, W, H) {
+  if (kind === 'source') return c.base && c.base.length >= c.off + 3 ? readImg(c.base, c) : s.slice();
+  const P = new Uint8ClampedArray(s.length);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sx = kind === 'flip' ? x : W - 1 - x, sy = kind === 'mirror' ? y : H - 1 - y;
+    copyPx(P, (y * W + x) * 3, s, (sy * W + sx) * 3);
+  }
+  return P;
+}
+
+const BLK = { k: 'blk', t: 'range', label: 'Block', min: 8, max: 48, step: 8, def: 16, fmt: px };
+const INTERP = def => ({ k: 'interp', t: 'seg', label: 'Motion field', opts: [['block', 'Blocky'], ['smooth', 'Smooth']], def, rnd: [0, 0.3] });
+
 export const MOSH_EFFECTS = [
-  { id: 'datamosh', name: 'Datamosh', group: 'mosh', kind: 'pixel', hint: 'Fake P-frames: macroblocks keep reusing their motion vectors on stale pixels, so the image bleeds and drags. Bloom pushes out of bright areas, Contour flows along edges, Radial + Angle makes spirals.',
-    params: [{ k: 'blk', t: 'range', label: 'Block', min: 8, max: 48, step: 8, def: 16, fmt: px },
+  { id: 'datamosh', name: 'Datamosh', group: 'mosh', kind: 'pixel', hint: 'Fake P-frames: macroblocks keep reusing their motion vectors on stale pixels, so the image bleeds and drags. Bloom pushes out of bright areas, Contour flows along edges, Gravity drops bright blocks, Shear slides rows; Angle rotates any of them. Trail ghosts each frame over the last.',
+    params: [BLK,
       { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 96, def: 10, fmt: px, rnd: [3, 32] },
       { k: 'frames', t: 'range', label: 'Frames', min: 1, max: 32, def: 6, rnd: [2, 14] },
       { k: 'cover', t: 'range', label: 'Coverage', min: 0, max: 100, def: 60, fmt: pct, rnd: [30, 100] },
-      { k: 'flow', t: 'select', label: 'Vectors', opts: [['swirl', 'Coherent'], ['chaos', 'Chaotic'], ['bloom', 'Bloom (brightness)'], ['contour', 'Contour (edges)'], ['radial', 'Radial / spiral'], ['dir', 'Directional']], def: 'swirl' },
+      { k: 'flow', t: 'select', label: 'Vectors', opts: [['swirl', 'Coherent'], ['chaos', 'Chaotic'], ['bloom', 'Bloom (brightness)'], ['contour', 'Contour (edges)'], ['radial', 'Radial / spiral'], ['dir', 'Directional'], ['gravity', 'Gravity (bright falls)'], ['shear', 'Shear (rows slide)']], def: 'swirl' },
       { k: 'angle', t: 'range', label: 'Angle', min: 0, max: 360, def: 0, fmt: deg, rnd: [0, 360] },
       { k: 'refresh', t: 'range', label: 'Refresh', min: 0, max: 60, def: 0, fmt: pct, rnd: [0, 12] },
       { k: 'resid', t: 'range', label: 'Residual', min: 0, max: 100, def: 0, fmt: pct, rnd: [0, 50] },
-      { k: 'interp', t: 'seg', label: 'Motion field', opts: [['block', 'Blocky'], ['smooth', 'Smooth']], def: 'block', rnd: [0, 0.3] }],
+      { k: 'trail', t: 'range', label: 'Trail', min: 0, max: 90, def: 0, fmt: pct, rnd: [0, 60] },
+      INTERP('block')],
     apply: art((s, p, c, W, H) => {
       const B = Math.max(4, p.blk | 0), r = c.rng, bw = Math.ceil(W / B), bh = Math.ceil(H / B), n = bw * bh, M = p.motion;
       const FX = new Float32Array(n), FY = new Float32Array(n), on = new Uint8Array(n);
-      // The RNG draw order for Coherent/Chaotic is unchanged from 3.1, so old recipes render identically.
+      // The RNG draw order for Coherent/Chaotic is unchanged since 3.1, so old recipes render identically.
       const a1 = r() * 6.283, a2 = r() * 6.283, a3 = r() * 6.283, a4 = r() * 6.283;
       const flow = p.flow || 'swirl', ang = (p.angle || 0) * Math.PI / 180;
-      let Lb = null, gmax = 1;
-      if (flow === 'bloom' || flow === 'contour') {
-        Lb = blockLum(s, W, H, B, bw, bh); gmax = 0;
-        const g = (bx, by) => Lb[Math.min(bh - 1, Math.max(0, by)) * bw + Math.min(bw - 1, Math.max(0, bx))];
-        for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) gmax = Math.max(gmax, Math.hypot(g(bx + 1, by) - g(bx - 1, by), g(bx, by + 1) - g(bx, by - 1)));
-        gmax = gmax || 1;
-        Lb.g = g;
+      let g = null, gmax = 1;
+      if (flow === 'bloom' || flow === 'contour' || flow === 'gravity') {
+        g = gridAt(blockLum(s, W, H, B, bw, bh), bw, bh);
+        if (flow !== 'gravity') gmax = gradMax(g, bw, bh);
       }
       const cx0 = W / 2, cy0 = H / 2;
       for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
         const k = by * bw + bx;
         if (flow === 'chaos') { FX[k] = (r() * 2 - 1) * M; FY[k] = (r() * 2 - 1) * M; }
         else if (flow === 'bloom' || flow === 'contour') {
-          const gx = Lb.g(bx + 1, by) - Lb.g(bx - 1, by), gy = Lb.g(bx, by + 1) - Lb.g(bx, by - 1);
+          const gx = g(bx + 1, by) - g(bx - 1, by), gy = g(bx, by + 1) - g(bx, by - 1);
           if (flow === 'bloom') { FX[k] = -gx / gmax * M; FY[k] = -gy / gmax * M; } else { FX[k] = -gy / gmax * M; FY[k] = gx / gmax * M; }
         } else if (flow === 'radial') {
           const dx = (bx + 0.5) * B - cx0, dy = (by + 0.5) * B - cy0, d = Math.hypot(dx, dy) || 1;
           FX[k] = dx / d * M; FY[k] = dy / d * M;
         } else if (flow === 'dir') { FX[k] = M; FY[k] = 0; }
+        else if (flow === 'gravity') { FX[k] = 0; FY[k] = M * g(bx, by) / 255; }            // down, faster where brighter
+        else if (flow === 'shear') { FX[k] = M * ((by + 0.5) / bh * 2 - 1); FY[k] = 0; }     // top rows go left, bottom rows right
         else { FX[k] = M * (Math.sin(bx * 0.35 + a1) + 0.6 * Math.sin(by * 0.5 + a2)) / 1.6; FY[k] = M * (Math.cos(by * 0.35 + a3) + 0.6 * Math.cos(bx * 0.45 + a4)) / 1.6; }
         if (ang) rot(FX, FY, k, Math.cos(ang), Math.sin(ang));
         on[k] = r() < p.cover / 100 ? 1 : 0;
       }
+      const src = srcMap(FX, FY, on, W, H, B, bw, bh, p.interp === 'smooth');
       // residual is re-added every frame and compounds, so the slider maps to 0–30 % per frame (100 % ≈ strong outlines, not a full restore)
-      const frames = p.frames | 0, refresh = (p.refresh || 0) / 100, resid = (p.resid || 0) / 100 * 0.3;
-      // Gather map: pixel i takes pixel src[i] of the previous frame (identity outside moving blocks).
-      const src = new Int32Array(W * H);
-      if (p.interp === 'smooth') {
-        // per-pixel vectors: bilinear blend of the block vectors (masked by coverage) → liquid, no block edges
-        const VX = new Float32Array(n), VY = new Float32Array(n);
-        for (let k = 0; k < n; k++) { VX[k] = on[k] ? FX[k] : 0; VY[k] = on[k] ? FY[k] : 0; }
-        for (let y = 0; y < H; y++) {
-          let gy = (y + 0.5) / B - 0.5; gy = gy < 0 ? 0 : gy > bh - 1 ? bh - 1 : gy; const y0 = gy | 0, y1 = Math.min(bh - 1, y0 + 1), fy = gy - y0;
-          for (let x = 0; x < W; x++) {
-            let gx = (x + 0.5) / B - 0.5; gx = gx < 0 ? 0 : gx > bw - 1 ? bw - 1 : gx; const x0 = gx | 0, x1 = Math.min(bw - 1, x0 + 1), fx = gx - x0;
-            const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-            const vx = VX[y0 * bw + x0] * w00 + VX[y0 * bw + x1] * w10 + VX[y1 * bw + x0] * w01 + VX[y1 * bw + x1] * w11;
-            const vy = VY[y0 * bw + x0] * w00 + VY[y0 * bw + x1] * w10 + VY[y1 * bw + x0] * w01 + VY[y1 * bw + x1] * w11;
-            src[y * W + x] = mir(y - vy, H) * W + mir(x - vx, W);
-          }
-        }
-      } else {
-        for (let i = 0; i < src.length; i++) src[i] = i;
-        for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
-          const k = by * bw + bx; if (!on[k]) continue;
-          const vx = Math.round(FX[k]), vy = Math.round(FY[k]);
-          for (let y = by * B; y < Math.min(H, by * B + B); y++) for (let x = bx * B; x < Math.min(W, bx * B + B); x++) src[y * W + x] = mir(y - vy, H) * W + mir(x - vx, W);
-        }
+      return runFrames(s, src, p.frames | 0, { trail: (p.trail || 0) / 100, resid: (p.resid || 0) / 100 * 0.3, refresh: (p.refresh || 0) / 100, r, on, B, bw, W, H });
+    }) },
+
+  { id: 'partnermosh', name: 'Partner mosh', group: 'mosh', kind: 'pixel', hint: 'Transition mosh: a partner image drives the motion and leaks its detail in, so its shapes surface out of this image’s pixels. "Original image" = the unglitched source, so it pulls your picture back out of a heavy stack.',
+    params: [{ k: 'partner', t: 'select', label: 'Partner', opts: [['source', 'Original image'], ['mirror', 'Mirrored'], ['flip', 'Flipped'], ['rot', 'Rotated 180°']], def: 'source' },
+      { k: 'flow', t: 'select', label: 'Vectors', opts: [['contour', 'Contour (edges)'], ['bloom', 'Bloom (brightness)'], ['both', 'Bloom + contour']], def: 'contour' },
+      BLK,
+      { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 96, def: 14, fmt: px, rnd: [4, 32] },
+      { k: 'frames', t: 'range', label: 'Frames', min: 1, max: 32, def: 10, rnd: [4, 20] },
+      { k: 'resid', t: 'range', label: 'Residual', min: 0, max: 100, def: 80, fmt: pct, rnd: [40, 100] },
+      { k: 'reveal', t: 'range', label: 'Reveal', min: 0, max: 50, def: 20, fmt: pct, rnd: [5, 35] },
+      INTERP('smooth')],
+    apply: art((s, p, c, W, H) => {
+      const B = Math.max(4, p.blk | 0), bw = Math.ceil(W / B), bh = Math.ceil(H / B), n = bw * bh, M = p.motion;
+      const P = partnerImage(p.partner, s, c, W, H), g = gridAt(blockLum(P, W, H, B, bw, bh), bw, bh), gmax = gradMax(g, bw, bh);
+      const FX = new Float32Array(n), FY = new Float32Array(n), on = new Uint8Array(n).fill(1);
+      for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+        const k = by * bw + bx, gx = (g(bx + 1, by) - g(bx - 1, by)) / gmax, gy = (g(bx, by + 1) - g(bx, by - 1)) / gmax;
+        const bl = p.flow !== 'contour' ? 1 : 0, co = p.flow !== 'bloom' ? 1 : 0, sum = bl + co;
+        FX[k] = M * (bl * -gx + co * -gy) / sum; FY[k] = M * (bl * -gy + co * gx) / sum;
       }
-      let cur = s.slice();
-      for (let f = 0; f < frames; f++) {
-        const nxt = new Uint8ClampedArray(cur.length);
-        for (let i = 0, N = W * H; i < N; i++) copyPx(nxt, i * 3, cur, src[i] * 3);
-        if (resid > 0) {          // the new frame's residual (detail the vectors can't explain) leaks in → ghost outlines
-          for (let i = 0, N = W * H; i < N; i++) { const a = i * 3, b = src[i] * 3; if (a === b) continue;
-            nxt[a] += resid * (s[a] - s[b]); nxt[a + 1] += resid * (s[a + 1] - s[b + 1]); nxt[a + 2] += resid * (s[a + 2] - s[b + 2]); }
-        }
-        if (refresh > 0) {        // intra-refresh: some moving blocks get a clean I-block this frame
-          for (let k = 0; k < n; k++) {
-            if (!on[k] || r() >= refresh) continue;
-            const bx = k % bw, by = (k / bw) | 0;
-            for (let y = by * B; y < Math.min(H, by * B + B); y++) { const a = (y * W + bx * B) * 3, z = (y * W + Math.min(W, bx * B + B)) * 3; nxt.set(s.subarray(a, z), a); }
-          }
-        }
-        cur = nxt;
+      const src = srcMap(FX, FY, on, W, H, B, bw, bh, p.interp === 'smooth');
+      return runFrames(s, src, p.frames | 0, { resid: p.resid / 100 * 0.35, R: P, reveal: p.reveal / 100 * 0.25, on, B, bw, W, H });
+    }) },
+
+  { id: 'slicemosh', name: 'Slice mosh', group: 'mosh', kind: 'pixel', hint: 'Broken-decoder concealment: runs of lost macroblocks keep reusing stale motion, so strips drag. A lost slice can carry on to the end of its row or of the frame.',
+    params: [BLK,
+      { k: 'slices', t: 'range', label: 'Slices', min: 1, max: 40, def: 8, rnd: [2, 20] },
+      { k: 'len', t: 'range', label: 'Length', min: 1, max: 60, def: 12, rnd: [3, 40] },
+      { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 48, def: 8, fmt: px, rnd: [2, 24] },
+      { k: 'frames', t: 'range', label: 'Frames', min: 1, max: 24, def: 8, rnd: [3, 16] },
+      { k: 'extend', t: 'select', label: 'Lost slice', opts: [['slice', 'Just the slice'], ['row', 'To end of row'], ['frame', 'To end of frame']], def: 'slice' },
+      { k: 'trail', t: 'range', label: 'Trail', min: 0, max: 90, def: 0, fmt: pct, rnd: [0, 50] }],
+    apply: art((s, p, c, W, H) => {
+      const B = Math.max(4, p.blk | 0), r = c.rng, bw = Math.ceil(W / B), bh = Math.ceil(H / B), n = bw * bh, M = p.motion;
+      const FX = new Float32Array(n), FY = new Float32Array(n), on = new Uint8Array(n);
+      for (let q = 0; q < (p.slices | 0); q++) {
+        const st = Math.floor(r() * n), vx = (r() * 2 - 1) * M, vy = (r() * 2 - 1) * M * 0.5;
+        // a slice is a run of macroblocks in raster order; "row" carries the loss on to the end of the row
+        // the slice ends in, "frame" to the end of the frame — so slice ⊆ row ⊆ frame
+        let end = Math.min(n, st + Math.max(1, Math.round(p.len * (0.5 + r()))));
+        if (p.extend === 'row') end = Math.min(n, Math.ceil(end / bw) * bw);
+        else if (p.extend === 'frame') end = n;
+        for (let k = st; k < end; k++) { on[k] = 1; FX[k] = vx; FY[k] = vy; }   // later slices overwrite earlier ones
       }
-      return cur;
+      const src = srcMap(FX, FY, on, W, H, B, bw, bh, false);
+      return runFrames(s, src, p.frames | 0, { trail: (p.trail || 0) / 100, on, B, bw, W, H });
     }) },
 
   { id: 'flowmelt', name: 'Flow melt', group: 'mosh', kind: 'pixel', hint: 'Datamosh per pixel: every pixel is dragged along a smooth flow field for N steps. Sharp keeps hard smears; Soft melts.',

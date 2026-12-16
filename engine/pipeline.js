@@ -39,7 +39,8 @@ function selRows(sel, env) {
 export function applyStep(b, step, env) {
   const def = EFFECTS[step.fx];
   const rng = mulberry32(mixSeed(step.seed >>> 0, hashStr(step.fx)));
-  const c = { fmt: env.fmt, W: env.W, H: env.H, off: env.off, stride: env.stride, r0: 0, r1: env.H, rng };
+  // base: the unglitched source bytes (Partner mosh reads it; absent in bare test envs → effects fall back to the input)
+  const c = { fmt: env.fmt, W: env.W, H: env.H, off: env.off, stride: env.stride, r0: 0, r1: env.H, rng, base: env.base || null };
   if (def.raw) { c.s = 0; c.e = b.length; return def.apply(b, step.p, c); }
   let [s, e] = baseRegion(b, env);
   const sel = step.sel, mk = maskActive(step.mask) ? step.mask : null;
