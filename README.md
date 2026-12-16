@@ -24,10 +24,15 @@ GitHub Pages serves it as-is.
   - Steps can be toggled, reordered, reseeded or deleted.
   - Undo/redo covers stack edits, decode view, container switches, bakes and image loads. **Reset to source** clears the stack, selection and decode view in one (undoable) click.
 - **Recipes.** Save the stack as JSON and load it onto any other image, with the same seeds and the same result. "Keep stack when loading" re-applies the current stack to each new image you drop.
-- **Selection mask.** Drag a rectangle on the image to limit new steps (or the step you're editing) to it.
-  - Length-preserving effects are composited into the exact rectangle.
-  - Length-changing effects run on that row band.
-  - In JPEG mode the rectangle maps to a proportional slice of the scan.
+- **Masks — paint or select where effects apply.** The **Mask** section shapes every new step:
+  - **Brush**: paint or erase (size, hardness). Strokes are stored resolution-independent, so recipes carry them.
+  - **Select by**: color (with **⌖ Pick color from image**), brightness, hue, saturation or edges — each with a range/tolerance and softness. Combine with the brush as *both* (brush × select) or *either*.
+  - **Feather** and **invert**; the **rubylith** overlay shows the areas effects won't touch in red.
+  - Masks are soft: effects blend in by the mask's weight, so feathered edges fade smoothly. Length-changing effects (echo, find/replace…) use the mask's row band.
+  - Each step keeps its own mask. Click a step in **Stack** and the Mask panel edits *that* step — painting, erasing or changing the color key re-renders it live.
+  - Keys: **B** brush on/off · **X** paint ⇄ erase · **[ ]** size · **I** pick a color · **Esc** cancel picking.
+  - In JPEG mode only the brush applies (as rows of the scan); color/brightness keys need the BMP container.
+  - The rectangle **selection** still works with the brush off: drag on the image to limit new steps (or the step you're editing) to a rectangle; it intersects with the mask.
 - **74 effects in 14 groups**:
   - Bytes: noise, bit rotate, XOR, invert, bit crush, byte add, dither, emboss, sine bands
   - Displace: shift, sort, reverse, wave, smear, interlace, ghost
@@ -68,16 +73,21 @@ The shelf code lives in [`snicker02.github.io/shared/bridge.js`](https://github.
 index.html  styles.css  main.js        app shell + wiring (⇄ Shelf hooks at the end of main.js)
 engine/     util.js  bmp.js  jpeg.js   byte helpers, BMP codec + decode-as, JPEG scan/marker safety
             effects.js  audio.js  art.js  glitch.js  effect registry (param schemas drive UI, random, recipes)
-            pipeline.js                regions, selection compositing, cached replay, recipes
-ui/         panel.js  stack.js  hex.js  selection.js  variations.js  terrain.js
+            pipeline.js  mask.js       regions, mask/selection compositing, cached replay, recipes
+ui/         panel.js  stack.js  hex.js  selection.js  mask.js  variations.js  terrain.js
 test/       engine.test.mjs            node test/engine.test.mjs
             browser_test.py            Playwright end-to-end (needs Chrome)
             overflow_test.py           Playwright layout check: nothing cut off in any palette or tab
+            mask_browser_test.py       Playwright: brush, eyedropper, masked steps, undo, recipes, phone
 ```
 
 Adding an effect means appending one object to `engine/effects.js`. Its controls, stack summary, random ranges and recipe support come from that object automatically.
 
 ## Changelog
+- **v3.3.0**
+  - New **Mask** section: brush (paint / erase, size, hardness), select by color (eyedropper), brightness, hue, saturation or edges, combine, feather, invert, and a rubylith overlay. Each step keeps its own mask, recipes and undo include it, and editing a step lets you paint its effect in or out live.
+  - Effects now blend by soft mask weight; the rectangle selection still works and intersects with the mask.
+  - Tests: `test/mask_browser_test.py` (real strokes, eyedropper, undo, step editing, recipes, phone touch).
 - **v3.2.0**
   - New **Mosh** section. **Datamosh** moved here and gained motion types — Bloom (out of bright areas), Contour (along edges), Radial / spiral, Directional — plus Angle (rotates any of them), Refresh (I-frame blocks reset the smear), Residual (ghost outlines of the source leak back in), a Smooth (non-blocky) motion field, and up to 32 frames / 96 px motion. Coherent and Chaotic render exactly as before, so old recipes are unchanged.
   - New **Flow melt**: datamosh per pixel, dragged along a curl-noise, edge, brightness-bloom, vortex or wind field.

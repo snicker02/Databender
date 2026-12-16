@@ -10,8 +10,10 @@ import { createHex } from './ui/hex.js';
 import { createTerrain } from './ui/terrain.js';
 import { createSelection } from './ui/selection.js';
 import { createVariations } from './ui/variations.js';
+import { createMaskUI } from './ui/mask.js';
+import { emptyMask, cloneMask, maskActive, buildMask } from './engine/mask.js';
 
-export const VERSION = '3.2.0';
+export const VERSION = '3.3.0';
 const MAXDIM = 1200, UNDO_CAP = 100;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -21,7 +23,7 @@ const S = {
   src: null,                 // { img:{width,height,data}, W, H, name, raw:{bmp?,jpeg?}, enc:{bmp?,jpeg?:{q,bytes}} }
   fmt: 'bmp', jq: 80, useRawJpeg: true, jsafe: true, protect: true,
   base: null, env: null, steps: [], cache: [], bytes: null,
-  edit: -1, sel: null, seed: 1337, counter: 0,
+  edit: -1, sel: null, mask: emptyMask(), seed: 1337, counter: 0,
   view: { ...VIEW_DEFAULT },
   undo: [], redo: [], ab: false, lastEditUndo: 0,
   pendingFrom: Infinity, raf: 0, renderTok: 0, baseTok: 0, frameOk: true,
@@ -83,6 +85,7 @@ async function renderMain() {
   if (res) drawInto(cv, res);
   terrain.markDirty();
   selection.place();
+  maskUI.redraw();
   $('mDim').textContent = cv.width + '×' + cv.height;
 }
 async function renderThumb(bytes, canvas) {
@@ -176,7 +179,7 @@ function syncViewUI() {
 }
 
 // ---------- undo / redo ----------
-const snapshot = () => ({ src: S.src, fmt: S.fmt, steps: cloneSteps(S.steps), view: { ...S.view } });
+const snapshot = () => ({ src: S.src, fmt: S.fmt, steps: cloneSteps(S.steps), view: { ...S.view }, mask: cloneMask(S.mask) });
 function pushUndo() { S.undo.push(snapshot()); if (S.undo.length > UNDO_CAP) S.undo.shift(); S.redo = []; }
 function coalescedUndo() { const now = performance.now(); if (now - S.lastEditUndo > 700) pushUndo(); S.lastEditUndo = now; }
 function firstDiff(a, b) { let i = 0; const n = Math.min(a.length, b.length); while (i < n && JSON.stringify(a[i]) === JSON.stringify(b[i])) i++; return i; }
@@ -184,6 +187,8 @@ async function restore(snap) {
   const needBase = snap.src !== S.src || snap.fmt !== S.fmt;
   const from = needBase ? 0 : firstDiff(S.steps, snap.steps);
   S.steps = cloneSteps(snap.steps); stopEdit(false);
+  if (snap.mask) S.mask = cloneMask(snap.mask);
+  maskUI.sync();
   if (snap.view && JSON.stringify(snap.view) !== JSON.stringify(S.view)) { S.view = { ...snap.view }; syncViewUI(); renderMain(); }
   if (needBase) { S.src = snap.src; S.fmt = snap.fmt; syncFormatUI(); await rebase(); } else schedule(from);
   renderUI();
@@ -205,7 +210,8 @@ function onApply(fx, params) {
   if (!S.base) return;
   const d = def(fx);
   if (S.fmt === 'jpeg' && d.kind === 'pixel') { toast('pixel effects need the BMP container'); return; }
-  addSteps([makeStep(fx, params, nextSeed(), S.sel)], d.name + (S.sel ? ' · in selection' : ''));
+  const masked = maskActive(S.mask);
+  addSteps([makeStep(fx, params, nextSeed(), S.sel, S.mask)], d.name + (S.sel ? ' · in selection' : '') + (masked ? ' · masked' : ''));
 }
 function onParam(fx, params) {
   const st = S.steps[S.edit];
@@ -219,10 +225,12 @@ function startEdit(i) {
   if (d.raw) { hex.goto(st.p.offset); rack.setEditing(null); }
   else { rack.set(st.fx, st.p); rack.setEditing(st.fx, i); rack.reveal(st.fx); }
   selection.set(st.sel); $('selbox').classList.add('edit');
+  maskUI.sync();
   renderUI();
 }
 function stopEdit(render = true) {
   S.edit = -1; rack.setEditing(null); selection.set(S.sel); $('selbox').classList.remove('edit');
+  if (typeof maskUI !== 'undefined') maskUI.sync();
   if (render) renderUI();
 }
 const stackHandlers = {
@@ -235,7 +243,7 @@ const stackHandlers = {
 function randomCorrupt() {
   if (!S.base) return;
   const k = S.counter++, r = mulberry32(mixSeed(S.seed, 0xA5A5 + k)), n = 2 + Math.floor(r() * 3);
-  addSteps(randomSteps(r, n, S.fmt, mixSeed(S.seed, k * 7919 + 13), S.sel), 'corrupted · seed ' + S.seed + ' #' + k + ' · +' + n + ' steps');
+  addSteps(randomSteps(r, n, S.fmt, mixSeed(S.seed, k * 7919 + 13), S.sel, S.mask), 'corrupted · seed ' + S.seed + ' #' + k + ' · +' + n + ' steps');
 }
 
 // ---------- loading ----------
@@ -243,7 +251,7 @@ function newSource(img, name, raw = {}) { return { img, W: img.width, H: img.hei
 async function setSource(src, msg) {
   if (S.src) pushUndo();
   if (S.src && !$('keepStack').checked) S.steps = [];
-  S.src = src; S.sel = null; stopEdit(false); selection.set(null);
+  S.src = src; S.sel = null; S.mask.strokes = []; stopEdit(false); selection.set(null);
   ['btnRandom', 'btnVar', 'btnReset', 'btnAB', 'btnPng', 'btnRaw', 'btnBake', 'btn3D'].forEach(id => { $(id).disabled = false; });
   $('empty').hidden = true; $('meta').hidden = false; $('hexwrap').hidden = false; $('selhint').hidden = false;
   if (!terrain.isOn()) cv.hidden = false;
@@ -309,6 +317,31 @@ const selection = createSelection($('scope'), cv, $('selbox'), rect => {
   if (st) { pushUndo(); st.sel = rect; schedule(S.edit); toast(rect ? 'step ' + (S.edit + 1) + ' limited to selection' : 'step ' + (S.edit + 1) + ' selection cleared'); }
   else S.sel = rect;
   renderUI();
+}, () => !maskUI.capturing());
+
+// ---------- mask (brush / select by color, brightness, hue, saturation, edges) ----------
+const editedStep = () => { const st = S.steps[S.edit]; return st && !def(st.fx).raw ? st : null; };
+const maskUI = createMaskUI($('scope'), cv, $('maskov'), $('brushring'), $, {
+  getSpec: () => { const st = editedStep(); return st ? (st.mask || emptyMask()) : S.mask; },
+  onChange(spec, kind) {
+    const st = editedStep();
+    if (kind === 'controls') coalescedUndo(); else pushUndo();
+    if (st) { st.mask = spec; schedule(S.edit); }          // inactive specs are kept (settings persist) but ignored by the engine
+    else S.mask = spec;
+    if (kind === 'stroke' && !st && !S.steps.length) toast('mask painted — now apply an effect');
+    maskUI.redraw(); renderUI();
+  },
+  computeMask() {
+    if (!S.env || !S.bytes) return null;
+    const st = editedStep(), spec = st ? st.mask : S.mask;
+    if (!maskActive(spec)) return null;
+    const input = st ? (S.edit > 0 ? S.cache[S.edit - 1] : S.base) : S.bytes;
+    const M = buildMask(spec, S.fmt === 'jpeg' ? null : input, S.env);
+    return M ? { M, W: S.env.W, H: S.env.H } : null;
+  },
+  imageSize: () => (S.env ? { W: S.env.W, H: S.env.H } : null),
+  isJpeg: () => S.fmt === 'jpeg',
+  toast,
 });
 const variations = createVariations($('vover'), {
   nextBatchSeed: () => mixSeed(S.seed, 0xBEEF + S.counter++),
@@ -320,7 +353,7 @@ const variations = createVariations($('vover'), {
       return { from: S.base, extra: steps, steps, label: 'reseed ' + (k + 1) };
     }
     if (mode === 'extend') {
-      const extra = randomSteps(r, 1 + Math.floor(r() * 2), S.fmt, mixSeed(batch, 100 + k), S.sel);
+      const extra = randomSteps(r, 1 + Math.floor(r() * 2), S.fmt, mixSeed(batch, 100 + k), S.sel, S.mask);
       return { from: S.bytes, extra, steps: [...cloneSteps(S.steps), ...extra], label: '+ ' + names(extra) };
     }
     const extra = randomSteps(r, 2 + Math.floor(r() * 3), S.fmt, mixSeed(batch, 200 + k), null);
@@ -349,9 +382,9 @@ $('btnRedo').addEventListener('click', redo);
 $('btnReset').addEventListener('click', () => {
   if (!S.base) return;
   const viewDirty = JSON.stringify(S.view) !== JSON.stringify(VIEW_DEFAULT);
-  if (!S.steps.length && !viewDirty && !S.sel) { toast('already at source'); return; }
+  if (!S.steps.length && !viewDirty && !S.sel && !maskActive(S.mask)) { toast('already at source'); return; }
   pushUndo();
-  S.steps = []; S.sel = null; stopEdit(false); selection.set(null);
+  S.steps = []; S.sel = null; S.mask = emptyMask(); stopEdit(false); selection.set(null);
   if (viewDirty) { S.view = { ...VIEW_DEFAULT }; syncViewUI(); }
   schedule(0); toast('reset to source');
 });
@@ -446,10 +479,15 @@ window.addEventListener('keydown', e => {
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
   if (mod || e.altKey) return;
-  if (k === 'r' && S.base) randomCorrupt();
+  if (k === 'b' && S.base) maskUI.toggleBrush();
+  else if (k === 'x' && S.base) maskUI.swapPaintErase();
+  else if (k === 'i' && S.base) maskUI.startPick();
+  else if (e.key === '[' && S.base) maskUI.grow(0.8);
+  else if (e.key === ']' && S.base) maskUI.grow(1.25);
+  else if (k === 'r' && S.base) randomCorrupt();
   else if (k === 'v' && S.base && $('vover').hidden) variations.open();
   else if (e.key === '\\' && !e.repeat) setAB(true);
-  else if (e.key === 'Escape') { if (S.edit >= 0) stopEdit(); else if (S.sel) { S.sel = null; selection.set(null); renderUI(); } }
+  else if (e.key === 'Escape') { if (maskUI.cancelPick()) return; if (S.edit >= 0) stopEdit(); else if (S.sel) { S.sel = null; selection.set(null); renderUI(); } }
 });
 window.addEventListener('keyup', e => { if (e.key === '\\') setAB(false); });
 

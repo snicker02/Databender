@@ -1,5 +1,5 @@
 // Drag a rectangle on the 2D canvas → normalized selection {x0,y0,x1,y1} (y down).
-export function createSelection(scope, cv, box, onChange) {
+export function createSelection(scope, cv, box, onChange, isEnabled = () => true) {
   let rect = null, drag = null;
 
   const norm = e => {
@@ -18,9 +18,9 @@ export function createSelection(scope, cv, box, onChange) {
   const fromPts = (a, b) => ({ x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) });
 
   cv.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !isEnabled()) return;
     e.preventDefault();
-    drag = { a: norm(e), moved: false }; cv.setPointerCapture(e.pointerId);
+    drag = { a: norm(e), moved: false }; try { cv.setPointerCapture(e.pointerId); } catch { /* no active pointer */ }
   });
   cv.addEventListener('pointermove', e => {
     if (!drag) return;
