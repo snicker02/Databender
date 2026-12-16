@@ -99,7 +99,7 @@ export function randomPool(fmt) {
 }
 
 // Ops that only touch a few spots of the stream — safe across a whole JPEG scan.
-const JPEG_SPARSE = new Set(['noise', 'findrepl', 'echo', 'move', 'carve']);
+const JPEG_SPARSE = new Set(['noise', 'findrepl', 'echo', 'move', 'carve', 'burst', 'wordpad']);
 
 /**
  * n random steps. JPEG scans are fragile: whole-stream ops (xor, crush, dsp…)

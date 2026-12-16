@@ -22,6 +22,20 @@ with sync_playwright() as p:
     errors = []
     pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
     pg.on('console', lambda m: errors.append('console: ' + m.text) if m.type == 'error' else None)
+    # Offline mode: SITE_DIR=<local clone of snicker02.github.io> serves the shared kit/shelf/gradients
+    # from disk instead of the live site, and GoatCounter is stubbed.
+    SITE = os.environ.get('SITE_DIR')
+    if SITE:
+        import mimetypes
+        def site(route):
+            path = route.request.url.split('snicker02.github.io/', 1)[1].split('?')[0] or 'index.html'
+            f = os.path.join(SITE, path)
+            if os.path.isfile(f):
+                route.fulfill(path=f, content_type=mimetypes.guess_type(f)[0] or 'application/octet-stream')
+            else:
+                route.fulfill(status=404, body='')
+        pg.route('https://snicker02.github.io/**', site)
+        pg.route('**/gc.zgo.at/**', lambda r: r.fulfill(body='', content_type='application/javascript'))
     pg.goto(URL); pg.wait_for_load_state('networkidle')
     ok(pg.evaluate("document.querySelectorAll('.fx').length") >= 40, 'effect blocks generated')
 

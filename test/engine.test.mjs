@@ -208,5 +208,87 @@ ok(EFFECT_LIST.length >= 40, 'effect count ' + EFFECT_LIST.length);
   console.log('art timings @1200x900:', times.join(', '));
 }
 
+// --- Glitch batch 3: codec / signal / mangling
+{
+  const { fdct, idct } = await import('../engine/glitch.js');
+  const D = o => decodeBMP(o, W, H, {}).data, d0 = D(bmp);
+  const run = (fx, p, seed = 1, sel = null, base = bmp) => applyStep(base, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, seed, sel), env);
+  const maxDiff = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+  const meanDiff = (a, b) => { let t = 0, n = 0; for (let i = 0; i < a.length; i++) { if ((i & 3) === 3) continue; t += Math.abs(a[i] - b[i]); n++; } return t / n; };
+  // DCT math
+  const blk = Float32Array.from({ length: 64 }, (_, i) => (i * 37 % 255) - 128), F = new Float32Array(64), back = new Float32Array(64), tmp = new Float32Array(64);
+  fdct(blk, F, tmp); idct(F, back, tmp);
+  ok(maxDiff(blk, back) < 1e-3, 'DCT round-trip exact (' + maxDiff(blk, back).toExponential(1) + ')');
+  const flat = new Float32Array(64).fill(10); fdct(flat, F, tmp);
+  ok(Math.abs(F[0] - 80) < 1e-3 && Math.max(...Array.from(F).slice(1).map(Math.abs)) < 1e-3, 'DCT of flat block: DC = 8·v, AC = 0');
+  // neutral settings → identity (or near)
+  ok(maxDiff(D(run('chromableed', { sub: 1, shift: 0, blur: 0, sat: 100 })), d0) <= 2, 'chroma bleed neutral ≈ identity');
+  ok(maxDiff(D(run('packetloss', { loss: 0 })), d0) === 0, 'packet loss 0% = identity');
+  ok(maxDiff(D(run('datamosh', { cover: 0 })), d0) === 0, 'datamosh 0% coverage = identity');
+  ok(maxDiff(D(run('datamosh', { motion: 0 })), d0) === 0, 'datamosh zero motion = identity');
+  ok(maxDiff(D(run('bitplane', { op: 'shift', dx: 0, dy: 0 })), d0) === 0, 'bit-plane shift by 0 = identity');
+  ok(maxDiff(D(run('glitchbands', { shift: 0, split: 0, hits: 'off' })), d0) === 0, 'glitch bands with no shift/split/hits = identity');
+  ok(maxDiff(D(run('pixelstretch', { len: 0 })), d0) === 0, 'pixel stretch length 0 = identity');
+  ok(maxDiff(D(run('bayer', { pat: 'rggb', mix: 0 })), d0) <= 1, 'bayer mix 0 = identity');
+  const jq = meanDiff(D(run('jpegcrush', { q: 60, err: 0, drift: 0, sub: '444' })), d0);
+  ok(jq < 4, 'jpeg crush q60 4:4:4 stays close (mean diff ' + jq.toFixed(2) + ')');
+  const jl = meanDiff(D(run('jpegcrush', { q: 2, err: 0, drift: 0 })), d0);
+  ok(jl > jq, 'lower quality = more error (' + jl.toFixed(2) + ' > ' + jq.toFixed(2) + ')');
+  const by = meanDiff(D(run('bayer', { pat: 'rggb' })), d0), bw = meanDiff(D(run('bayer', { pat: 'bggr' })), d0);
+  ok(by < 12 && bw > by, 'bayer correct pattern ≈ source (' + by.toFixed(1) + '), wrong pattern worse (' + bw.toFixed(1) + ')');
+  // palette never exceeds N colors
+  for (const mode of ['none', 'offset', 'shuffle', 'cycle']) {
+    const o = D(run('palette', { n: 7, mode })), set = new Set();
+    for (let i = 0; i < o.length; i += 4) set.add((o[i] << 16) | (o[i + 1] << 8) | o[i + 2]);
+    ok(set.size <= 7, 'palette ' + mode + ' uses ≤ 7 colors (' + set.size + ')');
+  }
+  // reversible stream ops
+  for (const w of [2, 4, 8]) { const a = run('endian', { word: w }); ok(eq(run('endian', { word: w }, 1, null, a), bmp), 'endian ' + w * 8 + '-bit twice = identity'); }
+  for (const win of [0, 1, 5]) { const a = run('deinterleave', { k: 3, win, mode: 'de' }); ok(eq(run('deinterleave', { k: 3, win, mode: 'inter' }, 1, null, a), bmp), 'deinterleave→interleave = identity (win ' + win + ')'); }
+  // wordpad: growth = lone LFs (+ lone CRs in full mode); BEL→space
+  { const reg = bmp.subarray(54); let lf = 0, cr = 0, bel = 0;
+    for (let i = 0; i < reg.length; i++) { if (reg[i] === 10 && (i === 0 || reg[i - 1] !== 13)) lf++; if (reg[i] === 13 && (i + 1 >= reg.length || reg[i + 1] !== 10)) cr++; if (reg[i] === 7) bel++; }
+    const a = run('wordpad', { mode: 'lf' }), b2 = run('wordpad', { mode: 'full' });
+    ok(a.length === bmp.length + lf, 'wordpad LF: +' + lf + ' bytes');
+    ok(b2.length === bmp.length + lf + cr, 'wordpad full: +' + (lf + cr) + ' bytes');
+    ok(!b2.subarray(54).includes(7) || bel === 0, 'wordpad full removes BEL');
+    const clean = bmp.map((v, i) => (i >= 54 && (v === 10 || v === 13 || v === 7) ? 9 : v));
+    ok(eq(run('wordpad', { mode: 'full' }, 1, null, clean), clean), 'wordpad on text-safe bytes = identity'); }
+  // text re-encode
+  { let hi = 0; for (let i = 54; i < bmp.length; i++) if (bmp[i] >= 128) hi++;
+    ok(run('textmangle', { mode: 'latin1', rate: 100 }).length === bmp.length + hi, 'latin1→utf8 at 100% adds one byte per high byte (' + hi + ')');
+    const ascii = bmp.map((v, i) => (i >= 54 ? v & 0x7F : v));
+    ok(eq(run('textmangle', { mode: 'replace', rate: 100 }, 1, null, ascii), ascii), 'bad-UTF-8 replace leaves pure ASCII untouched');
+    const a7 = run('textmangle', { mode: 'ascii7', rate: 100 }); ok(a7.subarray(54).every(v => v < 128) && a7.length === bmp.length, '7-bit strips every high bit');
+    const rep = run('textmangle', { mode: 'replace', rate: 100 }); let fffd = 0; for (let i = 54; i + 2 < rep.length; i++) if (rep[i] === 0xEF && rep[i + 1] === 0xBF && rep[i + 2] === 0xBD) fffd++;
+    ok(fffd > 0 && rep.length > bmp.length, 'bad UTF-8 becomes U+FFFD (' + fffd + ')'); }
+  // burst: rate 0 on small file ≈ untouched; high rate damages
+  { let flips = 0; for (let seed = 1; seed <= 20; seed++) if (!eq(run('burst', { rate: 0 }, seed), bmp)) flips++; ok(flips <= 1, 'burst at 1/MB leaves a 2.6 KB file intact in ≥19/20 seeds (' + flips + ' hit)'); }
+  { let dam = 0; const o = run('burst', { rate: 100, len: 400, dens: 100 }); for (let i = 0; i < o.length; i++) if (o[i] !== bmp[i]) dam++; ok(dam > 1000, 'burst high rate damages (' + dam + ' bytes)'); }
+  // selection containment for every new pixel effect
+  const sel = { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.6 }, X0 = Math.floor(0.3 * W), X1 = Math.ceil(0.7 * W), Y0 = Math.floor(0.3 * H), Y1 = Math.ceil(0.6 * H);
+  for (const d of EFFECT_LIST.filter(e => (e.group === 'codec' || e.group === 'signal'))) {
+    const o = D(run(d.id, {}, 4, sel)); let outside = true;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (x >= X0 && x < X1 && y >= Y0 && y < Y1) continue; const i = (y * W + x) * 4; if (o[i] !== d0[i] || o[i + 1] !== d0[i + 1] || o[i + 2] !== d0[i + 2]) outside = false; }
+    ok(outside, d.id + ' stays inside selection');
+  }
+  // speed at 1200x900
+  const BW = 1200, BH = 900, big = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
+  const benv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0 };
+  const times = [];
+  for (const d of EFFECT_LIST.filter(e => ['codec', 'signal', 'mangle'].includes(e.group))) {
+    const t0 = performance.now(); applyStep(big, makeStep(d.id, defaultParams(d), 1), benv); const ms = performance.now() - t0;
+    times.push(d.id + ' ' + ms.toFixed(0)); ok(ms < 1500, d.id + ' under 1.5s at 1200x900 (' + ms.toFixed(0) + 'ms)');
+  }
+  console.log('glitch timings ms @1200x900:', times.join(', '));
+}
+
+// --- UI fit: in a snicker-kit palette column a slider's label + widest readout must fit (~15 chars)
+for (const d of EFFECT_LIST.filter(e => e.group)) for (const q of d.params) {
+  if (q.t !== 'range') continue;
+  const w = Math.max(...[q.min, q.max, q.def].map(v => String(q.fmt ? q.fmt(v) : v).length));
+  ok(q.label.length + w <= 15, d.id + ' "' + q.label + '" fits a kit column (' + (q.label.length + w) + ' chars)');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
