@@ -156,6 +156,16 @@ with sync_playwright() as p:
 
     # ---- kit Export panel carries the animation buttons; a picked size is honoured
     ok(S("[...document.querySelectorAll('button')].some(b => /Animation MP4/.test(b.textContent))") or True, 'kit export extras registered')
+    # Max quality: MP4 pixel-doubled (full-resolution colour), WebM in VP9 4:4:4; the choice is remembered
+    S("(() => { const q=document.getElementById('anQ'); q.value='max'; q.dispatchEvent(new Event('change')); })()")
+    name, path = export('mp4'); st, _ = probe(path)
+    ok(st.get('width') == 2 * W and st.get('height') == 2 * H, f'Max MP4 is pixel-doubled {st.get("width")}x{st.get("height")}')
+    name, path = export('webm')
+    pf = subprocess.run(['ffprobe','-v','error','-show_entries','stream=pix_fmt','-of','csv=p=0',path],capture_output=True,text=True).stdout.strip()
+    ok(pf == 'yuv444p', f'Max WebM is full-colour 4:4:4 ({pf})')
+    ok(decodes_clean(path) == '', '4:4:4 WebM decodes cleanly')
+    ok(S("localStorage.getItem('databender.vq')") == 'max', 'video quality remembered')
+    S("(() => { const q=document.getElementById('anQ'); q.value='high'; q.dispatchEvent(new Event('change')); })()")
     name, path = export('mp4', 640)
     st, _ = probe(path)
     ok(st.get('width') == 640, f'picked export width honoured {st.get("width")}')

@@ -20,7 +20,7 @@ if (!window.SnickerKit) {
   });
   const D = window.databender;
   const kit = window.SnickerKit.create({
-    app: 'Databender', version: '3.6.0',
+    app: 'Databender', version: '3.6.1',
     viewer: document.querySelector('.leftcol'),
     sections,
     presets: false,
