@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230d0f13'/%3E%3Crect x='2' y='4' width='12' height='3' fill='%23ff2b4e'/%3E%3Crect x='4' y='9' width='10' height='3' fill='%2312e0ff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://snicker02.github.io/snicker-kit.css">
 <script src="https://snicker02.github.io/snicker-kit.js"></script>
-<link rel="stylesheet" href="styles.css?v=3.6.0">
+<link rel="stylesheet" href="styles.css?v=3.6.1">
   <meta name="application-name" content="Databender">
 <script src="snicker-ui.js?v=1.0.1"></script>
 <!-- GoatCounter analytics (privacy-friendly, no cookies) -->
@@ -175,6 +175,8 @@
         <div class="ctl"><div class="lab">FPS <b class="val" id="anFpsV">12</b></div><input type="range" id="anFps" min="1" max="60" value="12"></div>
         <div class="row"><span class="lab">Playback</span>
           <select id="anLoop" class="grow"><option value="once">Once</option><option value="pingpong">Ping-pong</option><option value="hold">Once + hold 1 s</option></select></div>
+        <div class="row" data-wide><span class="lab">Video quality</span>
+          <select id="anQ" class="grow"><option value="standard">Standard · small file</option><option value="high" selected>High</option><option value="max">Max · full colour, large</option></select></div>
         <div class="row"><button type="button" id="anPreview" class="grow">▶ Preview</button><button type="button" id="anStop" class="grow" hidden>■ Stop</button></div>
         <div class="row"><button type="button" id="anMp4" class="grow">MP4</button><button type="button" id="anWebm" class="grow">WebM</button><button type="button" id="anGif" class="grow">GIF</button></div>
         <div class="hint" id="anInfo" data-sk="keep"></div>
@@ -264,7 +266,7 @@
 <div class="toast" id="toast"></div>
 <script src="https://snicker02.github.io/shared/bridge.js"></script>
 <script src="https://snicker02.github.io/shared/gradients.js"></script>
-<script type="module" src="main.js?v=3.6.0"></script>
-<script type="module" src="ui/kit-glue.js?v=3.6.0"></script>
+<script type="module" src="main.js?v=3.6.1"></script>
+<script type="module" src="ui/kit-glue.js?v=3.6.1"></script>
 </body>
 </html>

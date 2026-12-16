@@ -15,10 +15,10 @@ import { emptyMask, cloneMask, maskActive, buildMask } from './engine/mask.js';
 import { fitPartner } from './engine/combine.js';
 import { createImageB } from './ui/imageb.js';
 import { createAnimate } from './ui/animate.js';
-import { recordVideo, recordGIF } from './ui/record.js';
+import { recordVideo, recordGIF, QUALITY } from './ui/record.js';
 import { frameSteps } from './engine/anim.js';
 
-export const VERSION = '3.6.0';
+export const VERSION = '3.6.1';
 const MAXDIM = 1200, UNDO_CAP = 100;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -378,6 +378,10 @@ const hex = createHex({
 });
 const terrain = createTerrain($('gl'), cv, $, toast, download);
 const imageB = createImageB($, imageBHost);
+{ // video quality is remembered per browser
+  const q = $('anQ'); try { const v = localStorage.getItem('databender.vq'); if (v && q.querySelector('option[value="' + v + '"]')) q.value = v; } catch { /* storage off */ }
+  q.addEventListener('change', () => { try { localStorage.setItem('databender.vq', q.value); } catch { /* storage off */ } });
+}
 const animate = createAnimate($, {
   steps: () => S.steps,
   editIndex: () => S.edit,
@@ -505,6 +509,9 @@ async function exportAnim(kind, o) {
   let w = o ? o.w : cv.width, h = o ? o.h : cv.height;
   const cap = kind === 'gif' ? (o ? 1600 : 800) : 3840, s = Math.min(1, cap / Math.max(w, h));
   w = Math.round(w * s); h = Math.round(h * s);
+  // MP4 at Max: pixel-double so H.264's half-resolution colour matches the image's own pixels
+  const vq = $('anQ').value;
+  if (kind === 'mp4' && QUALITY[vq] && QUALITY[vq].mp4x2 && Math.max(w, h) * 2 <= 4096 && w * h * 4 <= 8.9e6) { w *= 2; h *= 2; }
   if (kind !== 'gif') { w = even(w); h = even(h); }
   const pl = animate.plan();
   S.busy = true;
@@ -512,7 +519,7 @@ async function exportAnim(kind, o) {
     let ok = null;
     const label = 'encoding ' + (kind === 'gif' ? 'GIF' : kind.toUpperCase());
     const produce = async push => { ok = await animate.run(label, w, h, push); };
-    const blob = kind === 'gif' ? await recordGIF(w, h, pl.fps, produce) : await recordVideo(kind, w, h, pl.fps, produce);
+    const blob = kind === 'gif' ? await recordGIF(w, h, pl.fps, produce) : await recordVideo(kind, w, h, pl.fps, produce, vq);
     if (!ok) { toast('export cancelled'); return; }
     download(blob, stem() + '-databend.' + kind);
     toast(kind.toUpperCase() + ' · ' + w + '×' + h + ' · ' + (blob.size / 1048576).toFixed(1) + ' MB');
