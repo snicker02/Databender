@@ -12,8 +12,12 @@ import { createSelection } from './ui/selection.js';
 import { createVariations } from './ui/variations.js';
 import { createMaskUI } from './ui/mask.js';
 import { emptyMask, cloneMask, maskActive, buildMask } from './engine/mask.js';
+import { fitPartner } from './engine/combine.js';
+import { createImageB } from './ui/imageb.js';
+import { createAnimate } from './ui/animate.js';
+import { recordVideo, recordGIF } from './ui/record.js';
 
-export const VERSION = '3.4.0';
+export const VERSION = '3.5.0';
 const MAXDIM = 1200, UNDO_CAP = 100;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -27,6 +31,8 @@ const S = {
   view: { ...VIEW_DEFAULT },
   undo: [], redo: [], ab: false, lastEditUndo: 0,
   pendingFrom: Infinity, raf: 0, renderTok: 0, baseTok: 0, frameOk: true,
+  B: null, fit: 'cover',     // Image B { img:{width,height,data RGBA}, name } and how it fits A's size
+  busy: false,               // an animation export is running
 };
 window.__databender = S;   // handy for console poking / tests
 
@@ -122,9 +128,61 @@ async function rebase() {
   let base;
   try { base = await getBase(); } catch (e) { toast(e.message); return; }
   if (tok !== S.baseTok) return;
-  S.base = base; S.env = buildEnv(base); S.cache = [];
+  S.base = base; S.env = buildEnv(base); S.env.partner = partnerFor(S.env); S.cache = [];
   schedule(0);
 }
+// ---------- Image B ----------
+const partnerFor = env => (S.B && env ? fitPartner(S.B.img, env.W, env.H, S.fit) : null);
+const usesB = st => { const d = def(st.fx); return !!(d && (typeof d.usesB === 'function' ? d.usesB(st.p) : d.usesB)); };
+const firstUsesB = (steps = S.steps) => { const i = steps.findIndex(usesB); return i < 0 ? steps.length : i; };
+/** Image B or its fit changed: refit it and replay from the first step that reads it. */
+function partnerChanged() {
+  imageB.render();
+  if (!S.env) return;
+  S.env.partner = partnerFor(S.env);
+  const i = firstUsesB(); if (i < S.steps.length) schedule(i);
+}
+function setB(B, msg) {
+  pushUndo(); S.B = B; partnerChanged(); renderUI();
+  if (msg) toast(msg);
+}
+async function imageFromFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (isBMP(bytes)) { const inf = bmpInfo(bytes); return decodeBMP(bytes, inf.w, inf.h, {}); }
+  const el = await loadImageEl(new Blob([bytes], { type: file.type || 'image/*' }));
+  return el ? rgbaFrom(el, MAXDIM).img : null;
+}
+const imageBHost = {
+  get: () => S.B,
+  fit: () => S.fit,
+  async loadFile(file) {
+    if (/\.json$/i.test(file.name || '')) { toast('Image B needs an image, not a recipe'); return; }
+    const img = await imageFromFile(file);
+    if (!img) { toast('could not decode that image'); return; }
+    setB({ img, name: file.name || 'image' }, 'Image B · ' + img.width + '×' + img.height + (S.steps.some(usesB) ? ' · combine steps updated' : ''));
+  },
+  useResult() {
+    if (!S.base || !S.frameOk) { toast('nothing to use yet — load an image first'); return; }
+    const d = ctx.getImageData(0, 0, cv.width, cv.height);
+    setB({ img: { width: d.width, height: d.height, data: d.data }, name: stem() + '-result' }, 'current result frozen as Image B');
+  },
+  async swap() {
+    if (!S.B) return;
+    const B = S.B;
+    pushUndo();
+    if (S.src) { S.B = { img: S.src.img, name: S.src.name }; } else S.B = null;
+    if (!S.src) {   // no A yet: B simply becomes A
+      S.undo.pop(); await setSource(newSource(B.img, B.name), 'Image B is now the source'); imageB.render(); return;
+    }
+    S.src = newSource(B.img, B.name); S.sel = null; selection.set(null); stopEdit(false);
+    syncFormatUI(); imageB.render();
+    await rebase(); toast('swapped A ⇄ B');
+  },
+  clear() { if (S.B) setB(null, 'Image B cleared' + (S.steps.some(usesB) ? ' — combine steps use a mirrored copy of A' : '')); },
+  setFit(mode) { if (mode === S.fit) return; pushUndo(); S.fit = mode; partnerChanged(); },
+  toast,
+};
+
 function schedule(from) {
   S.pendingFrom = Math.min(S.pendingFrom, from);
   if (!S.raf) S.raf = requestAnimationFrame(flush);
@@ -132,6 +190,7 @@ function schedule(from) {
 function flush() {
   S.raf = 0;
   const from = S.pendingFrom; S.pendingFrom = Infinity;
+  if (typeof animate !== 'undefined') animate.stopPreview();
   if (!S.base) return;
   S.bytes = replay(S.base, S.steps, S.env, S.cache, from === Infinity ? S.steps.length : from);
   renderMain();
@@ -142,6 +201,7 @@ function flush() {
 function renderUI() {
   const env = S.env || { fmt: S.fmt };
   stack.render(S.steps, env, S.edit);
+  animate.rebuild();
   const active = S.steps.filter(s => stepActive(s, env)).length;
   $('stackK').textContent = S.steps.length + ' step' + (S.steps.length === 1 ? '' : 's');
   $('btnUndo').disabled = !S.undo.length; $('btnRedo').disabled = !S.redo.length;
@@ -179,14 +239,18 @@ function syncViewUI() {
 }
 
 // ---------- undo / redo ----------
-const snapshot = () => ({ src: S.src, fmt: S.fmt, steps: cloneSteps(S.steps), view: { ...S.view }, mask: cloneMask(S.mask) });
+const snapshot = () => ({ src: S.src, fmt: S.fmt, steps: cloneSteps(S.steps), view: { ...S.view }, mask: cloneMask(S.mask), B: S.B, fit: S.fit });
 function pushUndo() { S.undo.push(snapshot()); if (S.undo.length > UNDO_CAP) S.undo.shift(); S.redo = []; }
 function coalescedUndo() { const now = performance.now(); if (now - S.lastEditUndo > 700) pushUndo(); S.lastEditUndo = now; }
 function firstDiff(a, b) { let i = 0; const n = Math.min(a.length, b.length); while (i < n && JSON.stringify(a[i]) === JSON.stringify(b[i])) i++; return i; }
 async function restore(snap) {
   const needBase = snap.src !== S.src || snap.fmt !== S.fmt;
-  const from = needBase ? 0 : firstDiff(S.steps, snap.steps);
+  let from = needBase ? 0 : firstDiff(S.steps, snap.steps);
   S.steps = cloneSteps(snap.steps); stopEdit(false);
+  if (snap.B !== S.B || snap.fit !== S.fit) {
+    S.B = snap.B; S.fit = snap.fit || 'cover'; imageB.render();
+    if (S.env) { S.env.partner = partnerFor(S.env); from = Math.min(from, firstUsesB()); }
+  }
   if (snap.mask) S.mask = cloneMask(snap.mask);
   maskUI.sync();
   if (snap.view && JSON.stringify(snap.view) !== JSON.stringify(S.view)) { S.view = { ...snap.view }; syncViewUI(); renderMain(); }
@@ -211,7 +275,8 @@ function onApply(fx, params) {
   const d = def(fx);
   if (S.fmt === 'jpeg' && d.kind === 'pixel') { toast('pixel effects need the BMP container'); return; }
   const masked = maskActive(S.mask);
-  addSteps([makeStep(fx, params, nextSeed(), S.sel, S.mask)], d.name + (S.sel ? ' · in selection' : '') + (masked ? ' · masked' : ''));
+  const st = makeStep(fx, params, nextSeed(), S.sel, S.mask);
+  addSteps([st], d.name + (S.sel ? ' · in selection' : '') + (masked ? ' · masked' : '') + (usesB(st) && !S.B ? ' · no Image B yet — using a mirrored copy of A' : ''));
 }
 function onParam(fx, params) {
   const st = S.steps[S.edit];
@@ -297,7 +362,7 @@ async function loadRecipeText(text) {
   if (r.jq) S.jq = Math.max(5, Math.min(100, r.jq | 0));
   if (r.fmt === 'bmp' || r.fmt === 'jpeg') S.fmt = r.fmt;
   syncViewUI(); syncFormatUI();
-  const msg = 'recipe · ' + r.steps.length + ' steps' + (r.dropped ? ' (' + r.dropped + ' unknown dropped)' : '');
+  const msg = 'recipe · ' + r.steps.length + ' steps' + (r.dropped ? ' (' + r.dropped + ' unknown dropped)' : '') + (!S.B && r.steps.some(usesB) ? ' · uses Image B — load one' : '');
   if (S.src) { await rebase(); toast(msg); } else { renderUI(); toast(msg + ' — now load an image'); }
 }
 
@@ -311,6 +376,16 @@ const hex = createHex({
   onEdit: (o, v) => addSteps([makeStep('poke', { offset: o, value: v }, 0)], 'byte 0x' + o.toString(16) + ' = ' + v.toString(16).padStart(2, '0')),
 });
 const terrain = createTerrain($('gl'), cv, $, toast, download);
+const imageB = createImageB($, imageBHost);
+const animate = createAnimate($, {
+  steps: () => S.steps,
+  editIndex: () => S.edit,
+  toast,
+  viewSize: () => [cv.width, cv.height],
+  drawPreview: bm => { if (bm) { ctx.imageSmoothingEnabled = false; ctx.drawImage(bm, 0, 0, cv.width, cv.height); } else renderMain(); },
+  renderFrames,
+  export: kind => exportAnim(kind),
+});
 const selection = createSelection($('scope'), cv, $('selbox'), rect => {
   if (!S.base) return;
   const st = S.steps[S.edit];
@@ -392,6 +467,61 @@ const setAB = on => { if (!S.base || S.ab === on) return; S.ab = on; scopeEl.cla
 $('btnAB').addEventListener('pointerdown', () => setAB(true));
 ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('btnAB').addEventListener(ev, () => setAB(false)));
 $('btnPng').addEventListener('click', () => cv.toBlob(b => download(b, stem() + '-databend.png'), 'image/png'));
+// ---------- animation: one step's parameter swept over frames ----------
+async function renderFrames(pl, seq, w, h, push, cancelled) {
+  if (!S.base || !S.steps[pl.step]) throw new Error('nothing to animate');
+  const steps = cloneSteps(S.steps), i = pl.step, st = steps[i], d = def(st.fx);
+  const q = d.params.find(x => x.k === pl.param);
+  const prefix = i === 0 ? S.base : (S.cache[i - 1] || runSteps(S.base, steps.slice(0, i), S.env));
+  const tail = steps.slice(i);
+  const out = document.createElement('canvas'); out.width = w; out.height = h;
+  const g = out.getContext('2d'), tmp = document.createElement('canvas');
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  const last = Math.max(1, pl.n - 1);
+  for (let k = 0; k < seq.length; k++) {
+    if (cancelled()) return;
+    const idx = seq[k];
+    let t = idx / last; if (pl.ease === 'smooth') t = t * t * (3 - 2 * t);
+    if (q) {
+      const stp = q.step || 1;
+      let v = pl.from + (pl.to - pl.from) * t;
+      v = Math.round(v / stp) * stp; v = Math.min(q.max, Math.max(q.min, +v.toFixed(6)));
+      tail[0] = { ...st, p: { ...st.p, [q.k]: v } };
+    } else tail[0] = { ...st, seed: idx === 0 ? st.seed : mixSeed(st.seed, 0xF4A3 + idx) };
+    const res = await decodeFor(runSteps(prefix, tail, S.env));
+    if (res) {   // an undecodable frame repeats the last good one
+      drawInto(tmp, res);
+      g.imageSmoothingEnabled = w < tmp.width; g.imageSmoothingQuality = 'high';
+      g.drawImage(tmp, 0, 0, w, h);
+    }
+    await push(out, k, seq.length);
+    await new Promise(r => setTimeout(r, 0));
+  }
+}
+const even = v => Math.max(2, v & ~1);
+async function exportAnim(kind, o) {
+  if (!S.base) { toast('load an image first'); return; }
+  if (!S.steps.length) { toast('apply an effect first, then animate it'); return; }
+  if (S.busy) { toast('an export is already running'); return; }
+  let w = o ? o.w : cv.width, h = o ? o.h : cv.height;
+  const cap = kind === 'gif' ? (o ? 1600 : 800) : 3840, s = Math.min(1, cap / Math.max(w, h));
+  w = Math.round(w * s); h = Math.round(h * s);
+  if (kind !== 'gif') { w = even(w); h = even(h); }
+  const pl = animate.plan();
+  S.busy = true;
+  try {
+    let ok = null;
+    const label = 'encoding ' + (kind === 'gif' ? 'GIF' : kind.toUpperCase());
+    const produce = async push => { ok = await animate.run(label, w, h, push); };
+    const blob = kind === 'gif' ? await recordGIF(w, h, pl.fps, produce) : await recordVideo(kind, w, h, pl.fps, produce);
+    if (!ok) { toast('export cancelled'); return; }
+    download(blob, stem() + '-databend.' + kind);
+    toast(kind.toUpperCase() + ' · ' + w + '×' + h + ' · ' + (blob.size / 1048576).toFixed(1) + ' MB');
+  } catch (e) {
+    console.warn(e); toast(kind.toUpperCase() + ' export failed: ' + e.message);
+  } finally { S.busy = false; }
+}
+
 // the kit's Export panel: the result at a picked size (resampled with smoothing off, so the glitch pixels stay crisp)
 window.databender = {
   loaded: () => !!S.base && !cv.hidden,
@@ -403,7 +533,8 @@ window.databender = {
       const g = out.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(cv, 0, 0, o.w, o.h);
     }
     out.toBlob(b => download(b, stem() + '-databend.' + o.ext), o.mime, o.quality);
-  }
+  },
+  exportAnim,
 };
 
 // ---------- shared image shelf (snicker02.github.io/shared/bridge.js) ----------
@@ -487,7 +618,7 @@ window.addEventListener('keydown', e => {
   else if (k === 'r' && S.base) randomCorrupt();
   else if (k === 'v' && S.base && $('vover').hidden) variations.open();
   else if (e.key === '\\' && !e.repeat) setAB(true);
-  else if (e.key === 'Escape') { if (maskUI.cancelPick()) return; if (S.edit >= 0) stopEdit(); else if (S.sel) { S.sel = null; selection.set(null); renderUI(); } }
+  else if (e.key === 'Escape') { if (animate.stopPreview()) return; if (maskUI.cancelPick()) return; if (S.edit >= 0) stopEdit(); else if (S.sel) { S.sel = null; selection.set(null); renderUI(); } }
 });
 window.addEventListener('keyup', e => { if (e.key === '\\') setAB(false); });
 

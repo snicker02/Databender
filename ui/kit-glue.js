@@ -13,14 +13,14 @@ if (!window.SnickerKit) {
     const t = sum ? [...sum.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').trim() : '';
     return t || 'Section';
   };
-  const ICONS = { Stack: 'layers', Mask: 'brush', Container: 'render', Seed: 'random' };
+  const ICONS = { Stack: 'layers', Mask: 'brush', 'Image B': 'swap', Animate: 'anim', Container: 'render', Seed: 'random', Combine: 'layers' };
   const sections = [...document.querySelectorAll('#rack > details.mod, #fxRack > details.mod')].map((d, i) => {
     const t = nameOf(d);
-    return { id: d.id || 'm' + i, title: t.charAt(0) + t.slice(1).toLowerCase(), icon: ICONS[t] || (i > 2 ? 'warp' : 'dot'), el: d };
+    return { id: d.id || 'm' + i, title: t === 'Image B' ? t : t.charAt(0) + t.slice(1).toLowerCase(), icon: ICONS[t] || (i > 2 ? 'warp' : 'dot'), el: d };
   });
   const D = window.databender;
   const kit = window.SnickerKit.create({
-    app: 'Databender', version: '3.4.0',
+    app: 'Databender', version: '3.5.0',
     viewer: document.querySelector('.leftcol'),
     sections,
     presets: false,
@@ -42,7 +42,12 @@ if (!window.SnickerKit) {
       run: (o) => {
         if (!D || !D.loaded()) { kit.toast('Load an image first'); return; }
         D.exportImage(o); kit.toast('Exported ' + o.w + ' × ' + o.h + ' ' + o.ext.toUpperCase());
-      }
+      },
+      extra: [
+        { label: 'Animation MP4', icon: 'anim', run: (o) => (D && D.loaded() ? D.exportAnim('mp4', o) : kit.toast('Load an image first')) },
+        { label: 'Animation WebM', icon: 'anim', run: (o) => (D && D.loaded() ? D.exportAnim('webm', o) : kit.toast('Load an image first')) },
+        { label: 'Animated GIF', icon: 'anim', run: (o) => (D && D.loaded() ? D.exportAnim('gif', o) : kit.toast('Load an image first')) }
+      ]
     },
     keys: [['B', 'Brush on / off (paint the mask)'], ['X', 'Brush: swap paint / erase'], ['[  ]', 'Brush size'], ['I', 'Pick a mask color from the image'], ['R', 'Corrupt (random)'], ['V', 'Variations'], ['\\ (hold)', 'See the source'], ['Esc', 'Clear the selection / stop editing a step']],
     about: 'Databends images by corrupting their raw bytes, as a real BMP or a real JPEG scan, with a non-destructive effect stack. Load an image, open effects from the list on the left and apply them; each becomes a step in Stack that you can click to edit live.'

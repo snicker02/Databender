@@ -33,13 +33,16 @@ GitHub Pages serves it as-is.
   - Keys: **B** brush on/off · **X** paint ⇄ erase · **[ ]** size · **I** pick a color · **Esc** cancel picking.
   - In JPEG mode only the brush applies (as rows of the scan); color/brightness keys need the BMP container.
   - The rectangle **selection** still works with the brush off: drag on the image to limit new steps (or the step you're editing) to a rectangle; it intersects with the mask.
-- **76 effects in 14 groups**:
+- **Image B — a second picture.** The **Image B** section loads a second image (file, drop on its thumbnail, the shared shelf, or **Use result** to freeze the current frame). **Swap A ⇄ B** exchanges them; **Fit to A** chooses cover (crop), stretch, contain (black bars) or tile. Changing B re-renders only the steps that read it, and undo covers it. Image B isn't stored in recipes; without one, Combine effects use a mirrored copy of A.
+- **Animate — export a sweep as MP4, WebM or GIF.** Pick a step and one of its settings, a from/to range, frame count, FPS, playback (once, ping-pong, once + hold) and easing. **Frames** on a mosh step gives the frame-by-frame mosh build-up; **Seed** gives a new glitch every frame; **Position** on Glitch wipe is an A-to-B transition. ▶ Preview plays it in the view (Esc stops). Exports are frame-exact: WebCodecs H.264 / VP9 muxed in-app into real .mp4 / .webm files (MediaRecorder fallback), and a built-in GIF encoder (median-cut palette per frame, loops). Also in the top-bar Export panel at any picked size.
+- **84 effects in 15 groups**:
   - Bytes: noise, bit rotate, XOR, invert, bit crush, byte add, dither, emboss, sine bands
   - Displace: shift, sort, reverse, wave, smear, interlace, ghost
   - Channels: corrupt, RGB split, swap, hue
   - Pixel sort
   - Codec: JPEG crush (real 8×8 DCT, IJG quant tables, corrupted coefficients, DC drift, 4:2:0 chroma), chroma bleed, packet loss (smear / green / gray / shift fills), Bayer error (wrong-pattern demosaic), palette glitch (k-means indexed color with LZW-style index shifts)
-  - Mosh: **datamosh** (macroblocks reuse their motion vectors over stale frames; vectors coherent, chaotic, brightness bloom, along edges, radial/spiral, directional, gravity (bright blocks fall) or shear (rows slide), rotated by Angle; I-frame refresh, residual ghosting, trail (translucent smear), blocky or smooth motion field), **partner mosh** (transition mosh: a partner image — the unglitched original, or a mirrored / flipped / rotated copy — drives the motion and leaks its detail in, so its shapes surface out of the current pixels), **slice mosh** (broken-decoder concealment: runs of lost macroblocks drag with stale motion, optionally to the end of the row or frame), **flow melt** (per-pixel datamosh along curl-noise, edge, bloom, vortex or wind fields; sharp or soft sampling), **block trails** (a block stamped along a straight or curved path — the frozen-desktop window drag)
+  - Mosh: **datamosh** (macroblocks reuse their motion vectors over stale frames; vectors coherent, chaotic, brightness bloom, along edges, radial/spiral, directional, gravity (bright blocks fall) or shear (rows slide), rotated by Angle; I-frame refresh, residual ghosting, trail (translucent smear), blocky or smooth motion field), **partner mosh** (transition mosh: a partner image — the unglitched original, Image B, or a mirrored / flipped / rotated copy — drives the motion and leaks its detail in, so its shapes surface out of the current pixels), **slice mosh** (broken-decoder concealment: runs of lost macroblocks drag with stale motion, optionally to the end of the row or frame), **flow melt** (per-pixel datamosh along curl-noise, edge, bloom, vortex or wind fields; sharp or soft sampling), **block trails** (a block stamped along a straight or curved path — the frozen-desktop window drag)
+  - Combine (two images, A + Image B): **blend** (14 modes incl. difference, exclusion, wrap-around add/sub, XOR, hue/color/luminosity), **data mix** (interleave raw byte chunks, XOR / add bytes, A's high bits + B's low bits, shifted streams), **channel mix** (each output channel from any channel or luma of A or B), **displace by B** (B's brightness or a channel pushes A's pixels; horizontal, vertical, both or polar), **sort A into B** (A's pixels sorted along B's brightness order), **block mix** (random, checker, rows, columns or diagonal blocks with jitter), **glitch wipe** (angled, jagged, banded transition), **color transfer** (A recolored with B's palette by rank, histogram or mean/spread)
   - Signal: VHS (chroma delay, wobble, tracking band, dropouts, head-switch skew), glitch bands (torn bands with RGB split and color hits), pixel stretch (full-frame or slits, 4 directions), bit-plane shift (shift / XOR / drop / flip one bit), slant tear (wrong-stride bands that wrap into neighboring rows)
   - Art · colour: gradient map (12 palettes, cycles/phase for psychedelic banding), duotone, solar curves (folded cosine tone curves, chrome/liquid metal)
   - Art · form: kaleidoscope/mirror, twirl, radial chroma (zoom/spin), self-displace, pixel drip, crystallize/shatter (Voronoi, stained-glass grout), quadtree mosaic, halftone (ink/light/colour), CRT scanlines, neon edges (source/white/rainbow-by-direction), topographic contours, bloom
@@ -72,18 +75,25 @@ The shelf code lives in [`snicker02.github.io/shared/bridge.js`](https://github.
 ```
 index.html  styles.css  main.js        app shell + wiring (⇄ Shelf hooks at the end of main.js)
 engine/     util.js  bmp.js  jpeg.js   byte helpers, BMP codec + decode-as, JPEG scan/marker safety
-            effects.js  audio.js  art.js  glitch.js  effect registry (param schemas drive UI, random, recipes)
+            effects.js  audio.js  art.js  glitch.js  mosh.js  combine.js  effect registry (param schemas drive UI, random, recipes)
+            gif.js  mux.js             animated GIF encoder (median cut + LZW), MP4 / WebM muxers for WebCodecs output
             pipeline.js  mask.js       regions, mask/selection compositing, cached replay, recipes
-ui/         panel.js  stack.js  hex.js  selection.js  mask.js  variations.js  terrain.js
+ui/         panel.js  stack.js  hex.js  selection.js  mask.js  variations.js  terrain.js  imageb.js  animate.js  record.js
 test/       engine.test.mjs            node test/engine.test.mjs
             browser_test.py            Playwright end-to-end (needs Chrome)
             overflow_test.py           Playwright layout check: nothing cut off in any palette or tab
             mask_browser_test.py       Playwright: brush, eyedropper, masked steps, undo, recipes, phone
+            combine_browser_test.py    Playwright: Image B, Combine, animation export checked with ffprobe + Pillow
 ```
 
 Adding an effect means appending one object to `engine/effects.js`. Its controls, stack summary, random ranges and recipe support come from that object automatically.
 
 ## Changelog
+- **v3.5.0**
+  - New **Image B** section: a second image from a file, drop, the shared shelf, or the current result; Swap A ⇄ B; four fit modes.
+  - **Partner mosh** can now use Image B as its partner.
+  - New **Combine** section with 8 two-image effects: blend, data mix, channel mix, displace by B, sort A into B, block mix, glitch wipe, color transfer.
+  - New **Animate** section: sweep any setting (or the seed) of a step over frames — the mosh build-up — with preview and frame-exact **MP4**, **WebM** and **GIF** export (also in the Export panel).
 - **v3.4.0**
   - **Datamosh**: new Gravity (bright blocks fall; Angle turns the fall) and Shear (rows slide) vectors, and **Trail**, which ghosts each frame over the last for translucent smears.
   - New **Partner mosh**: transition-style datamosh. A partner image drives the motion and leaks its detail in; with *Original image* as the partner, your picture re-emerges out of a heavily glitched stack.

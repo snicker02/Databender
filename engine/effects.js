@@ -16,6 +16,7 @@ import { AUDIO_EFFECTS } from './audio.js';
 import { ART_EFFECTS } from './art.js';
 import { GLITCH_EFFECTS } from './glitch.js';
 import { MOSH_EFFECTS } from './mosh.js';
+import { COMBINE_EFFECTS } from './combine.js';
 
 export const GROUPS = [
   ['bytes', 'Bytes', 'noise · bit ops · math'],
@@ -24,6 +25,7 @@ export const GROUPS = [
   ['sort', 'Pixel sort', 'keeps colour'],
   ['codec', 'Codec', 'jpeg crush · packet loss · bayer'],
   ['mosh', 'Mosh', 'datamosh · flow melt · trails'],
+  ['combine', 'Combine', 'two images: blend · data mix · wipe'],
   ['signal', 'Signal', 'vhs · glitch bands · stretch'],
   ['artcolour', 'Art · colour', 'gradient map · duotone · curves'],
   ['artform', 'Art · form', 'kaleido · halftone · shatter'],
@@ -312,6 +314,7 @@ const LIST = [
   ...ART_EFFECTS,
   ...GLITCH_EFFECTS,
   ...MOSH_EFFECTS,
+  ...COMBINE_EFFECTS,
   ...AUDIO_EFFECTS,
 
   // ================= HIDDEN =================
