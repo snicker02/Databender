@@ -378,6 +378,85 @@ ok(EFFECT_LIST.length >= 40, 'effect count ' + EFFECT_LIST.length);
   console.log('mosh-2 worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
 }
 
+// --- Mosh family, batch 3 (3.8.0): chroma, ghost, quadtree, field, camera motions
+{
+  const PW = 96, PH = 64, pimg = img(PW, PH, (x, y) => [(x * 37) & 255, (y * 53) & 255, ((x * 7) ^ (y * 11)) & 255]);
+  const pb = encodeBMP(pimg), penv = { fmt: 'bmp', W: PW, H: PH, off: 54, stride: geom(PW).stride, protect: true, scanStart: 0, base: null };
+  const D = o => decodeBMP(o, PW, PH, {}).data, d0 = D(pb);
+  const run = (fx, p, seed = 1, env = penv) => applyStep(pb, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, seed), env);
+  const meanDiff = (a, b) => { let t = 0, n = 0; for (let i = 0; i < a.length; i++) { if ((i & 3) === 3) continue; t += Math.abs(a[i] - b[i]); n++; } return t / n; };
+  const Y = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  // every new effect: runs, moves, deterministic, zero motion ≈ identity
+  for (const fx of ['chromamosh', 'ghostmosh', 'quadmosh', 'fieldmosh']) {
+    const a = run(fx, {}), b = run(fx, {});
+    ok(eq(a, b) && meanDiff(D(a), d0) > 0.5, fx + ' deterministic and changes the image');
+    { const z = meanDiff(D(run(fx, { motion: 0, sat: 100 })), d0); ok(z < 1.5, fx + ' zero motion ≈ source (' + z.toFixed(2) + ')'); }
+    for (const flow of ['swirl', 'chaos', 'bloom', 'contour', 'dir', 'zoom', 'spin']) ok(meanDiff(D(run(fx, { flow, cover: 100 })), d0) > 0, fx + ' ' + flow + ' moves');
+  }
+  // Chroma mosh: luma stays put when Luma moves = 0
+  { const o = D(run('chromamosh', { cover: 100, frames: 10, motion: 20, sat: 100 })); let worst = 0, cdiff = 0;
+    for (let i = 0; i < o.length; i += 4) { worst = Math.max(worst, Math.abs(Y(o, i) - Y(d0, i))); cdiff += Math.abs(o[i] - d0[i]); }
+    ok(worst < 2, 'chroma mosh keeps luma exactly (max ΔY ' + worst.toFixed(1) + ')');
+    ok(cdiff / (o.length / 4) > 2, 'chroma mosh moves colour');
+    const L = D(run('chromamosh', { cover: 100, frames: 10, motion: 20, sat: 100, luma: 100 })); let ly = 0;
+    for (let i = 0; i < L.length; i += 4) ly += Math.abs(Y(L, i) - Y(d0, i));
+    ok(ly / (L.length / 4) > 3, 'Luma moves 100 % moves brightness too');
+    const g = D(run('chromamosh', { sat: 0 })); let grey = true;
+    for (let i = 0; i < g.length; i += 4) if (Math.abs(g[i] - g[i + 1]) > 2 || Math.abs(g[i + 1] - g[i + 2]) > 2) grey = false;
+    ok(grey, 'saturation 0 = greyscale');
+    // colour from Image B: a flat red partner turns the hue red while luma stays
+    const red = new Uint8ClampedArray(PW * PH * 3); for (let i = 0; i < red.length; i += 3) red[i] = 220;
+    const o2 = D(run('chromamosh', { colour: 'b', motion: 0, sat: 100 }, 1, { ...penv, partner: red })); let redder = 0, ly2 = 0;
+    for (let i = 0; i < o2.length; i += 4) { if (o2[i] > o2[i + 2] && o2[i] > o2[i + 1] - 1) redder++; ly2 = Math.max(ly2, Math.abs(Y(o2, i) - Y(d0, i))); }
+    ok(redder > o2.length / 4 * 0.6 && ly2 < 6, 'chroma from Image B paints its colour on A\'s luma (' + redder + ' red px, ΔY ' + ly2.toFixed(1) + ')');
+    ok(EFFECTS.chromamosh.usesB({ colour: 'b' }) && !EFFECTS.chromamosh.usesB({ colour: 'self' }), 'chroma mosh reads Image B only when asked'); }
+  // Ghost mosh: balance 0 and 100 are one-directional and differ; 50 is between
+  { const f = D(run('ghostmosh', { mix: 100, keep: 0, cover: 100 })), b = D(run('ghostmosh', { mix: 0, keep: 0, cover: 100 })), m = D(run('ghostmosh', { mix: 50, keep: 0, cover: 100, frames: 1 }));
+    ok(meanDiff(f, b) > 1, 'forward and backward ghosts differ');
+    const f1 = D(run('ghostmosh', { mix: 100, keep: 0, cover: 100, frames: 1 })), b1 = D(run('ghostmosh', { mix: 0, keep: 0, cover: 100, frames: 1 })); let avg = 0;
+    for (let i = 0; i < m.length; i++) { if ((i & 3) === 3) continue; avg = Math.max(avg, Math.abs(m[i] - (f1[i] + b1[i]) / 2)); }
+    ok(avg <= 1, 'one frame at 50 % = average of forward and backward (max err ' + avg + ')');
+    ok(meanDiff(D(run('ghostmosh', { keep: 100, cover: 100, frames: 12 })), d0) < meanDiff(D(run('ghostmosh', { keep: 0, cover: 100, frames: 12 })), d0), 'Keep detail holds the source'); }
+  // Quadtree: flat image → no splits; Grid darkens the partition lines; size modes differ
+  { const flat = encodeBMP(img(PW, PH, () => [90, 140, 200]));
+    ok(eq(applyStep(flat, makeStep('quadmosh', { ...defaultParams(EFFECTS.quadmosh), grid: 0 }, 1), penv), flat), 'quadtree on a flat image is unchanged');
+    const gq = decodeBMP(applyStep(flat, makeStep('quadmosh', { ...defaultParams(EFFECTS.quadmosh), grid: 100, motion: 0 }, 1), penv), PW, PH, {}).data;
+    ok(gq[0] === 0 && gq[2] === 0 && gq[(10 * PW + 10) * 4] === 90 && gq[(10 * PW + 10) * 4 + 2] === 200, 'grid 100 % draws partition lines (black on block edges only)');
+    // smooth gradient with one detailed patch, so the partition has big and small blocks
+    const mixb = encodeBMP(img(PW, PH, (x, y) => (x > 50 && y > 30 ? [(x * 37) & 255, (y * 53) & 255, (x * y) & 255] : [x * 2, y * 3, 120])));
+    const qrun = p => applyStep(mixb, makeStep('quadmosh', { ...defaultParams(EFFECTS.quadmosh), max: 32, ...p }, 1), penv);
+    const sizes = ['big', 'same', 'small'].map(size => qrun({ size, cover: 100 }));
+    ok(new Set(sizes.map(o => o.join(','))).size === 3, 'block-size motion modes differ');
+    ok(!eq(qrun({ detail: 0, cover: 100 }), qrun({ detail: 100, cover: 100 })), 'split detail changes the partition'); }
+  // Field mosh: rows of each field only take pixels from rows of the same field; "still" keeps field 2 exact
+  { const st = D(run('fieldmosh', { field: 'still', cover: 100 })); let f2 = true, f1 = 0;
+    for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) { const i = (y * PW + x) * 4, same = st[i] === d0[i] && st[i + 1] === d0[i + 1] && st[i + 2] === d0[i + 2];
+      if (y & 1) { if (!same) f2 = false; } else if (!same) f1++; }
+    ok(f2 && f1 > 0, 'field 2 still: odd lines untouched, even lines moshed');
+    const op = D(run('fieldmosh', { cover: 100, frames: 3 })); let fieldOk = true;
+    for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) { const g = op[(y * PW + x) * 4 + 1], src = [...Array(PH).keys()].filter(yy => ((yy * 53) & 255) === g);
+      if (src.length && !src.some(yy => (yy & 1) === (y & 1))) fieldOk = false; }
+    ok(fieldOk, 'each field only uses its own lines (no cross-field bleed)');
+    const L2 = D(run('fieldmosh', { field: 'still', lines: 2, cover: 100 })); let band = true;
+    for (let y = 0; y < PH; y++) if ((Math.floor(y / 2) & 1) === 1) for (let x = 0; x < PW; x++) { const i = (y * PW + x) * 4; if (L2[i] !== d0[i] || L2[i + 1] !== d0[i + 1]) band = false; }
+    ok(band, 'Lines = 2 alternates in pairs of rows');
+    ok(new Set(['opposite', 'still', 'own'].map(field => run('fieldmosh', { field, cover: 100 }).join(','))).size === 3, 'field 2 modes differ'); }
+  // Datamosh camera motions: zoom / spin / ripple differ and spin rotated by 90° ≈ zoom
+  { const outs = ['zoom', 'spin', 'ripple'].map(flow => run('datamosh', { flow, cover: 100, motion: 12, frames: 4 }));
+    ok(new Set(outs.map(o => o.join(','))).size === 3 && outs.every(o => meanDiff(D(o), d0) > 0), 'datamosh camera zoom / spin / ripple move and differ');
+    ok(eq(run('datamosh', { flow: 'spin', angle: 270, cover: 100, motion: 12, frames: 4 }), run('datamosh', { flow: 'zoom', cover: 100, motion: 12, frames: 4 })), 'spin rotated 270° = zoom');
+    const c = D(run('datamosh', { flow: 'zoom', cover: 100, motion: 30, frames: 4, blk: 8 })), mid = ((PH / 2) * PW + PW / 2) * 4;
+    ok(Math.abs(c[mid] - d0[mid]) + Math.abs(c[mid + 1] - d0[mid + 1]) < 60, 'zoom barely moves the centre'); }
+  // worst cases at 1200x900
+  const BW = 1200, BH = 900, big = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
+  const benv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0, base: big };
+  const T = (fx, p) => { const t0 = performance.now(); applyStep(big, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, 1), benv); return performance.now() - t0; };
+  const worst = { 'chroma max': T('chromamosh', { frames: 32, cover: 100, blk: 8, trail: 90, interp: 'smooth' }), 'ghost max': T('ghostmosh', { frames: 16, cover: 100, blk: 8, keep: 100, interp: 'smooth' }),
+    'quadtree max': T('quadmosh', { frames: 32, cover: 100, min: 2, detail: 100, grid: 100 }), 'field max': T('fieldmosh', { frames: 32, cover: 100, blk: 8, field: 'own', interp: 'smooth' }) };
+  for (const [k, ms] of Object.entries(worst)) ok(ms < 4000, k + ' under 4 s (' + ms.toFixed(0) + ' ms)');
+  console.log('mosh-3 worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
+}
+
 // --- Combine: two-image effects (3.5.0)
 {
   const { fitPartner, partnerOf } = await import('../engine/combine.js');

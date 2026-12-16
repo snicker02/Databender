@@ -18,7 +18,7 @@ import { createAnimate } from './ui/animate.js';
 import { recordVideo, recordGIF, QUALITY } from './ui/record.js';
 import { frameSteps } from './engine/anim.js';
 
-export const VERSION = '3.7.0';
+export const VERSION = '3.8.0';
 const MAXDIM = 1200, UNDO_CAP = 100;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });

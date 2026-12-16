@@ -4,6 +4,10 @@
 //  - Slice mosh: lost slices concealed with stale motion, like a broken decoder
 //  - Flow melt: the same idea per pixel, along a smooth field
 //  - Block trails: a block stamped along a path, like a dragged window on a frozen desktop
+//  - Chroma mosh: only the colour planes move (or Image B's colour), the brightness stays sharp
+//  - Ghost mosh: B-frames — each frame averages a forward and a backward prediction
+//  - Quadtree mosh: variable block sizes like H.264/HEVC partitions — flat areas move as big tiles
+//  - Field mosh: the two interlaced fields moshed separately, tearing into combing
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
 import { art, lumAt, mir, copyPx, boxBlur, readImg } from './art.js';
 
@@ -129,16 +133,50 @@ function partnerImage(kind, s, c, W, H) {
   return P;
 }
 
+/** Block vectors for the newer mosh effects (own RNG draws; Datamosh keeps its 3.1 order). */
+function flowVectors(flow, s, W, H, B, bw, bh, M, r) {
+  const n = bw * bh, FX = new Float32Array(n), FY = new Float32Array(n);
+  const a1 = r() * 6.283, a2 = r() * 6.283, a3 = r() * 6.283, a4 = r() * 6.283, dirA = r() * 6.283;
+  let g = null, gmax = 1;
+  if (flow === 'bloom' || flow === 'contour') { g = gridAt(blockLum(s, W, H, B, bw, bh), bw, bh); gmax = gradMax(g, bw, bh); }
+  const cx = W / 2, cy = H / 2, R = Math.hypot(cx, cy) || 1;
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+    const k = by * bw + bx, dx = (bx + 0.5) * B - cx, dy = (by + 0.5) * B - cy;
+    if (flow === 'chaos') { FX[k] = (r() * 2 - 1) * M; FY[k] = (r() * 2 - 1) * M; }
+    else if (flow === 'bloom' || flow === 'contour') {
+      const gx = (g(bx + 1, by) - g(bx - 1, by)) / gmax, gy = (g(bx, by + 1) - g(bx, by - 1)) / gmax;
+      if (flow === 'bloom') { FX[k] = -gx * M; FY[k] = -gy * M; } else { FX[k] = -gy * M; FY[k] = gx * M; }
+    } else if (flow === 'dir') { FX[k] = Math.cos(dirA) * M; FY[k] = Math.sin(dirA) * M; }
+    else if (flow === 'zoom') { FX[k] = dx / R * M; FY[k] = dy / R * M; }
+    else if (flow === 'spin') { FX[k] = -dy / R * M; FY[k] = dx / R * M; }
+    else { FX[k] = M * (Math.sin(bx * 0.35 + a1) + 0.6 * Math.sin(by * 0.5 + a2)) / 1.6; FY[k] = M * (Math.cos(by * 0.35 + a3) + 0.6 * Math.cos(bx * 0.45 + a4)) / 1.6; }
+  }
+  return { FX, FY };
+}
+const FLOW5 = def => ({ k: 'flow', t: 'select', label: 'Vectors', opts: [['swirl', 'Coherent'], ['chaos', 'Chaotic'], ['bloom', 'Bloom (brightness)'], ['contour', 'Contour (edges)'], ['dir', 'Directional'], ['zoom', 'Camera zoom'], ['spin', 'Camera spin']], def });
+const coverOf = (n, cover, r) => { const on = new Uint8Array(n); for (let k = 0; k < n; k++) on[k] = r() < cover / 100 ? 1 : 0; return on; };
+
+// BT.601 full-range YCbCr, as in JPEG / most decoders
+function toYCC(s) {
+  const o = new Uint8ClampedArray(s.length);
+  for (let a = 0; a < s.length; a += 3) {
+    const R = s[a], G = s[a + 1], Bc = s[a + 2];
+    o[a] = 0.299 * R + 0.587 * G + 0.114 * Bc;
+    o[a + 1] = 128 - 0.168736 * R - 0.331264 * G + 0.5 * Bc;
+    o[a + 2] = 128 + 0.5 * R - 0.418688 * G - 0.081312 * Bc;
+  }
+  return o;
+}
 const BLK = { k: 'blk', t: 'range', label: 'Block', min: 8, max: 48, step: 8, def: 16, fmt: px };
 const INTERP = def => ({ k: 'interp', t: 'seg', label: 'Motion field', opts: [['block', 'Blocky'], ['smooth', 'Smooth']], def, rnd: [0, 0.3] });
 
 export const MOSH_EFFECTS = [
-  { id: 'datamosh', name: 'Datamosh', group: 'mosh', kind: 'pixel', hint: 'Fake P-frames: macroblocks keep reusing their motion vectors on stale pixels, so the image bleeds and drags. Bloom pushes out of bright areas, Contour flows along edges, Gravity drops bright blocks, Shear slides rows; Angle rotates any of them. Trail ghosts each frame over the last.',
+  { id: 'datamosh', name: 'Datamosh', group: 'mosh', kind: 'pixel', hint: 'Fake P-frames: macroblocks keep reusing their motion vectors on stale pixels, so the image bleeds and drags. Bloom pushes out of bright areas, Contour flows along edges, Gravity drops bright blocks, Shear slides rows; Camera zoom / spin move like a camera (faster toward the edges; negative = Angle 180°), Ripple pushes in rings. Angle rotates any of them. Trail ghosts each frame over the last.',
     params: [BLK,
       { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 96, def: 10, fmt: px, rnd: [3, 32] },
       { k: 'frames', t: 'range', label: 'Frames', min: 1, max: 32, def: 6, rnd: [2, 14] },
       { k: 'cover', t: 'range', label: 'Coverage', min: 0, max: 100, def: 60, fmt: pct, rnd: [30, 100] },
-      { k: 'flow', t: 'select', label: 'Vectors', opts: [['swirl', 'Coherent'], ['chaos', 'Chaotic'], ['bloom', 'Bloom (brightness)'], ['contour', 'Contour (edges)'], ['radial', 'Radial / spiral'], ['dir', 'Directional'], ['gravity', 'Gravity (bright falls)'], ['shear', 'Shear (rows slide)']], def: 'swirl' },
+      { k: 'flow', t: 'select', label: 'Vectors', opts: [['swirl', 'Coherent'], ['chaos', 'Chaotic'], ['bloom', 'Bloom (brightness)'], ['contour', 'Contour (edges)'], ['radial', 'Radial / spiral'], ['dir', 'Directional'], ['gravity', 'Gravity (bright falls)'], ['shear', 'Shear (rows slide)'], ['zoom', 'Camera zoom'], ['spin', 'Camera spin'], ['ripple', 'Ripple']], def: 'swirl' },
       { k: 'angle', t: 'range', label: 'Angle', min: 0, max: 360, def: 0, fmt: deg, rnd: [0, 360] },
       { k: 'refresh', t: 'range', label: 'Refresh', min: 0, max: 60, def: 0, fmt: pct, rnd: [0, 12] },
       { k: 'resid', t: 'range', label: 'Residual', min: 0, max: 100, def: 0, fmt: pct, rnd: [0, 50] },
@@ -168,6 +206,13 @@ export const MOSH_EFFECTS = [
         } else if (flow === 'dir') { FX[k] = M; FY[k] = 0; }
         else if (flow === 'gravity') { FX[k] = 0; FY[k] = M * g(bx, by) / 255; }            // down, faster where brighter
         else if (flow === 'shear') { FX[k] = M * ((by + 0.5) / bh * 2 - 1); FY[k] = 0; }     // top rows go left, bottom rows right
+        else if (flow === 'zoom' || flow === 'spin' || flow === 'ripple') {
+          // camera moves: vector grows with distance from the centre (M at the corners)
+          const dx = (bx + 0.5) * B - cx0, dy = (by + 0.5) * B - cy0, R = Math.hypot(cx0, cy0) || 1;
+          if (flow === 'zoom') { FX[k] = dx / R * M; FY[k] = dy / R * M; }
+          else if (flow === 'spin') { FX[k] = -dy / R * M; FY[k] = dx / R * M; }
+          else { const d = Math.hypot(dx, dy) || 1, w = Math.sin(d / (B * 5) * 6.283); FX[k] = dx / d * M * w; FY[k] = dy / d * M * w; }
+        }
         else { FX[k] = M * (Math.sin(bx * 0.35 + a1) + 0.6 * Math.sin(by * 0.5 + a2)) / 1.6; FY[k] = M * (Math.cos(by * 0.35 + a3) + 0.6 * Math.cos(bx * 0.45 + a4)) / 1.6; }
         if (ang) rot(FX, FY, k, Math.cos(ang), Math.sin(ang));
         on[k] = r() < p.cover / 100 ? 1 : 0;
@@ -299,6 +344,158 @@ export const MOSH_EFFECTS = [
             for (let x = 0; x < bs; x++) { const tx = qx + x; if (tx < 0 || tx >= W) continue; copyPx(d, (ty * W + tx) * 3, s, ((y0 + y) * W + x0 + x) * 3); }
           }
         }
+      }
+      return d;
+    }) },
+
+  { id: 'chromamosh', name: 'Chroma mosh', group: 'mosh', kind: 'pixel', hint: 'Only the colour moves: the chroma planes are moshed while brightness (luma) stays sharp, so colour slides off its shapes like a codec losing its chroma motion. Colour from Image B paints B’s colours, moshed, onto this image’s detail.',
+    usesB: p => p.colour === 'b',
+    params: [BLK,
+      { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 96, def: 16, fmt: px, rnd: [4, 40] },
+      { k: 'frames', t: 'range', label: 'Frames', min: 1, max: 32, def: 8, rnd: [3, 20] },
+      { k: 'cover', t: 'range', label: 'Coverage', min: 0, max: 100, def: 80, fmt: pct, rnd: [40, 100] },
+      FLOW5('swirl'),
+      { k: 'luma', t: 'range', label: 'Luma moves', min: 0, max: 100, def: 0, fmt: pct, rnd: [0, 30] },
+      { k: 'sat', t: 'range', label: 'Saturation', min: 0, max: 300, def: 130, fmt: pct, rnd: [80, 220] },
+      { k: 'trail', t: 'range', label: 'Trail', min: 0, max: 90, def: 0, fmt: pct, rnd: [0, 50] },
+      { k: 'colour', t: 'seg', label: 'Colour from', opts: [['self', 'This image'], ['b', 'Image B']], def: 'self', rnd: [0, 0] },
+      INTERP('smooth')],
+    apply: art((s, p, c, W, H) => {
+      const B = Math.max(4, p.blk | 0), r = c.rng, bw = Math.ceil(W / B), bh = Math.ceil(H / B), n = bw * bh;
+      const { FX, FY } = flowVectors(p.flow, s, W, H, B, bw, bh, p.motion, r), on = coverOf(n, p.cover, r);
+      const src = srcMap(FX, FY, on, W, H, B, bw, bh, p.interp === 'smooth');
+      const C = p.colour === 'b' && c.partner && c.partner.length === s.length ? c.partner : s;
+      const Y0 = toYCC(s), M = runFrames(toYCC(C), src, p.frames | 0, { trail: (p.trail || 0) / 100, on, B, bw, W, H });
+      const lm = p.luma / 100, sat = p.sat / 100, d = new Uint8ClampedArray(s.length);
+      for (let a = 0; a < s.length; a += 3) {
+        const Y = Y0[a] + lm * (M[a] - Y0[a]), cb = (M[a + 1] - 128) * sat, cr = (M[a + 2] - 128) * sat;
+        // moved colour can be out of gamut at this brightness: scale it back instead of clipping, so luma is kept exactly
+        const o0 = 1.402 * cr, o1 = -0.344136 * cb - 0.714136 * cr, o2 = 1.772 * cb;
+        let t = 1;
+        if (Y + o0 > 255) t = Math.min(t, (255 - Y) / o0); else if (Y + o0 < 0) t = Math.min(t, -Y / o0);
+        if (Y + o1 > 255) t = Math.min(t, (255 - Y) / o1); else if (Y + o1 < 0) t = Math.min(t, -Y / o1);
+        if (Y + o2 > 255) t = Math.min(t, (255 - Y) / o2); else if (Y + o2 < 0) t = Math.min(t, -Y / o2);
+        d[a] = Y + t * o0; d[a + 1] = Y + t * o1; d[a + 2] = Y + t * o2;
+      }
+      return d;
+    }) },
+
+  { id: 'ghostmosh', name: 'Ghost mosh', group: 'mosh', kind: 'pixel', hint: 'B-frame mosh: every frame averages a forward and a backward prediction from the same stale vectors, so shapes split into mirrored, translucent ghosts. Balance leans toward one direction.',
+    params: [BLK,
+      { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 64, def: 10, fmt: px, rnd: [3, 28] },
+      { k: 'frames', t: 'range', label: 'Frames', min: 1, max: 16, def: 5, rnd: [2, 10] },
+      { k: 'cover', t: 'range', label: 'Coverage', min: 0, max: 100, def: 70, fmt: pct, rnd: [40, 100] },
+      FLOW5('swirl'),
+      { k: 'mix', t: 'range', label: 'Balance', min: 0, max: 100, def: 50, fmt: pct, rnd: [25, 75] },
+      { k: 'keep', t: 'range', label: 'Keep detail', min: 0, max: 100, def: 30, fmt: pct, rnd: [0, 60] },
+      INTERP('block')],
+    apply: art((s, p, c, W, H) => {
+      const B = Math.max(4, p.blk | 0), r = c.rng, bw = Math.ceil(W / B), bh = Math.ceil(H / B), n = bw * bh, N = W * H;
+      const { FX, FY } = flowVectors(p.flow, s, W, H, B, bw, bh, p.motion, r), on = coverOf(n, p.cover, r);
+      const NX = FX.map(v => -v), NY = FY.map(v => -v), smooth = p.interp === 'smooth';
+      const sf = srcMap(FX, FY, on, W, H, B, bw, bh, smooth), sb = srcMap(NX, NY, on, W, H, B, bw, bh, smooth);
+      const w = p.mix / 100, keep = p.keep / 100 * 0.35;
+      let cur = s.slice();
+      for (let f = 0; f < (p.frames | 0); f++) {
+        const nxt = new Uint8ClampedArray(cur.length);
+        for (let i = 0; i < N; i++) {
+          const a = i * 3, x = sf[i] * 3, y = sb[i] * 3;
+          if (x === a && y === a) { nxt[a] = cur[a]; nxt[a + 1] = cur[a + 1]; nxt[a + 2] = cur[a + 2]; continue; }
+          for (let ch = 0; ch < 3; ch++) { const v = w * cur[x + ch] + (1 - w) * cur[y + ch]; nxt[a + ch] = v + keep * (s[a + ch] - v); }
+        }
+        cur = nxt;
+      }
+      return cur;
+    }) },
+
+  { id: 'quadmosh', name: 'Quadtree mosh', group: 'mosh', kind: 'pixel', hint: 'Variable block sizes like H.264 / HEVC partitions: detailed areas split into small blocks, flat areas stay as big tiles. Big tiles carry the most motion by default, so flat regions slide in slabs while detail jitters. Grid draws the partition.',
+    params: [{ k: 'max', t: 'range', label: 'Max block', min: 16, max: 128, step: 8, def: 64, fmt: px, rnd: [32, 128] },
+      { k: 'min', t: 'range', label: 'Min block', min: 2, max: 16, def: 4, fmt: px, rnd: [2, 8] },
+      { k: 'detail', t: 'range', label: 'Detail', min: 0, max: 100, def: 55, fmt: pct, rnd: [30, 85] },
+      { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 96, def: 18, fmt: px, rnd: [5, 48] },
+      { k: 'frames', t: 'range', label: 'Frames', min: 1, max: 32, def: 6, rnd: [2, 14] },
+      { k: 'cover', t: 'range', label: 'Coverage', min: 0, max: 100, def: 75, fmt: pct, rnd: [40, 100] },
+      FLOW5('chaos'),
+      { k: 'size', t: 'seg', label: 'Most motion', opts: [['big', 'Big blocks'], ['same', 'Same'], ['small', 'Small blocks']], def: 'big' },
+      { k: 'grid', t: 'range', label: 'Grid', min: 0, max: 100, def: 0, fmt: pct, rnd: [0, 40] }],
+    apply: art((s, p, c, W, H) => {
+      const r = c.rng, N = W * H, maxB = Math.max(4, p.max | 0), minB = Math.max(1, Math.min(maxB, p.min | 0));
+      // integral images of luma and luma² → block standard deviation in O(1)
+      const W1 = W + 1, S1 = new Float64Array(W1 * (H + 1)), S2 = new Float64Array(W1 * (H + 1));
+      for (let y = 0; y < H; y++) { let a = 0, b = 0; for (let x = 0; x < W; x++) { const l = lumAt(s, (y * W + x) * 3); a += l; b += l * l; S1[(y + 1) * W1 + x + 1] = S1[y * W1 + x + 1] + a; S2[(y + 1) * W1 + x + 1] = S2[y * W1 + x + 1] + b; } }
+      const box = (T, x0, y0, x1, y1) => T[y1 * W1 + x1] - T[y0 * W1 + x1] - T[y1 * W1 + x0] + T[y0 * W1 + x0];
+      const mean = (x0, y0, x1, y1) => { x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1); const a = (x1 - x0) * (y1 - y0); return a > 0 ? box(S1, x0, y0, x1, y1) / a : 0; };
+      const thr = (1 - p.detail / 100) * 48 + 1, leaves = [];
+      const split = (x, y, z) => {
+        const x1 = Math.min(W, x + z), y1 = Math.min(H, y + z), a = (x1 - x) * (y1 - y); if (a <= 0) return;
+        const m = box(S1, x, y, x1, y1) / a, sd = Math.sqrt(Math.max(0, box(S2, x, y, x1, y1) / a - m * m));
+        if (z > minB && sd > thr) { const h = Math.max(minB, z >> 1); for (let yy = y; yy < y + z; yy += h) for (let xx = x; xx < x + z; xx += h) split(xx, yy, h); }
+        else leaves.push([x, y, x1, y1, z]);
+      };
+      for (let y = 0; y < H; y += maxB) for (let x = 0; x < W; x += maxB) split(x, y, maxB);
+      const M = p.motion, cx = W / 2, cy = H / 2, R = Math.hypot(cx, cy) || 1;
+      const a1 = r() * 6.283, a2 = r() * 6.283, dirA = r() * 6.283;
+      const vec = [];
+      let gm = 1e-6;
+      for (const [x0, y0, x1, y1, z] of leaves) {
+        const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, k = p.size === 'big' ? z / maxB : p.size === 'small' ? minB / z : 1;
+        let vx, vy;
+        if (p.flow === 'chaos') { vx = r() * 2 - 1; vy = r() * 2 - 1; }
+        else if (p.flow === 'bloom' || p.flow === 'contour') {
+          const gx = mean(x1, y0, x1 + z, y1) - mean(x0 - z, y0, x0, y1), gy = mean(x0, y1, x1, y1 + z) - mean(x0, y0 - z, x1, y0);
+          if (p.flow === 'bloom') { vx = -gx; vy = -gy; } else { vx = -gy; vy = gx; }
+          gm = Math.max(gm, Math.hypot(vx, vy));
+        } else if (p.flow === 'dir') { vx = Math.cos(dirA); vy = Math.sin(dirA); }
+        else if (p.flow === 'zoom') { vx = (mx - cx) / R; vy = (my - cy) / R; }
+        else if (p.flow === 'spin') { vx = -(my - cy) / R; vy = (mx - cx) / R; }
+        else { vx = (Math.sin(mx / 90 + a1) + 0.6 * Math.sin(my / 60 + a2)) / 1.6; vy = (Math.cos(my / 90 + a2) + 0.6 * Math.cos(mx / 70 + a1)) / 1.6; }
+        vec.push([vx, vy, k, r() < p.cover / 100]);
+      }
+      const norm = p.flow === 'bloom' || p.flow === 'contour' ? 1 / gm : 1;
+      const src = new Int32Array(N); for (let i = 0; i < N; i++) src[i] = i;
+      leaves.forEach(([x0, y0, x1, y1], q) => {
+        const [vx, vy, k, on] = vec[q]; if (!on) return;
+        const dx = Math.round(vx * norm * k * M), dy = Math.round(vy * norm * k * M); if (!dx && !dy) return;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) src[y * W + x] = mir(y - dy, H) * W + mir(x - dx, W);
+      });
+      let cur = s.slice();
+      for (let f = 0; f < (p.frames | 0); f++) { const nxt = new Uint8ClampedArray(cur.length); for (let i = 0; i < N; i++) copyPx(nxt, i * 3, cur, src[i] * 3); cur = nxt; }
+      const gd = p.grid / 100;
+      if (gd > 0) for (const [x0, y0, x1, y1] of leaves) {
+        for (let x = x0; x < x1; x++) { const a = (y0 * W + x) * 3; cur[a] *= 1 - gd; cur[a + 1] *= 1 - gd; cur[a + 2] *= 1 - gd; }
+        for (let y = y0 + 1; y < y1; y++) { const a = (y * W + x0) * 3; cur[a] *= 1 - gd; cur[a + 1] *= 1 - gd; cur[a + 2] *= 1 - gd; }
+      }
+      return cur;
+    }) },
+
+  { id: 'fieldmosh', name: 'Field mosh', group: 'mosh', kind: 'pixel', hint: 'Interlaced mosh: the image is split into two fields of alternating lines (like interlaced TV) and each field is moshed on its own, so they tear apart into combing. The second field can move the opposite way, stay still, or get its own vectors.',
+    params: [{ k: 'lines', t: 'range', label: 'Lines', min: 1, max: 8, def: 1, rnd: [1, 4] },
+      BLK,
+      { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 96, def: 14, fmt: px, rnd: [4, 40] },
+      { k: 'frames', t: 'range', label: 'Frames', min: 1, max: 32, def: 6, rnd: [2, 14] },
+      { k: 'cover', t: 'range', label: 'Coverage', min: 0, max: 100, def: 80, fmt: pct, rnd: [40, 100] },
+      FLOW5('swirl'),
+      { k: 'field', t: 'select', label: 'Field 2', opts: [['opposite', 'Moves opposite'], ['still', 'Stays still'], ['own', 'Own vectors']], def: 'opposite' },
+      INTERP('block')],
+    apply: art((s, p, c, W, H) => {
+      const B = Math.max(4, p.blk | 0), r = c.rng, L = Math.max(1, p.lines | 0);
+      const rows = [[], []]; for (let y = 0; y < H; y++) rows[Math.floor(y / L) & 1].push(y);
+      const Hm = Math.max(1, rows[0].length, rows[1].length), bw = Math.ceil(W / B), bh = Math.ceil(Hm / B), n = bw * bh;
+      const d = new Uint8ClampedArray(s.length);
+      let F0 = null;
+      for (let f = 0; f < 2; f++) {
+        const R = rows[f], Hf = R.length; if (!Hf) continue;
+        const S = new Uint8ClampedArray(W * Hf * 3);
+        R.forEach((y, j) => S.set(s.subarray(y * W * 3, (y + 1) * W * 3), j * W * 3));
+        let out = S;
+        if (!(f === 1 && p.field === 'still')) {
+          let V = flowVectors(p.flow, S, W, Hf, B, bw, bh, p.motion, r);
+          if (f === 0) F0 = V;
+          else if (p.field === 'opposite') V = { FX: F0.FX.map(v => -v), FY: F0.FY.map(v => -v) };
+          const on = coverOf(n, p.cover, r);
+          out = runFrames(S, srcMap(V.FX, V.FY, on, W, Hf, B, bw, bh, p.interp === 'smooth'), p.frames | 0, { on, B, bw, W, H: Hf });
+        }
+        R.forEach((y, j) => d.set(out.subarray(j * W * 3, (j + 1) * W * 3), y * W * 3));
       }
       return d;
     }) },
