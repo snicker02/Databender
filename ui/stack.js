@@ -1,6 +1,7 @@
 // Effect stack list (render only; all mutations go through handlers).
 import { EFFECTS, summarize } from '../engine/effects.js';
 import { stepActive } from '../engine/pipeline.js';
+import { maskActive } from '../engine/mask.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -22,7 +23,7 @@ export function createStack(listEl, handlers) {
         html += `<div class="st${i === editIdx ? ' sel' : ''}${s.on ? '' : ' off'}${skipped ? ' skip' : ''}" data-i="${i}">` +
           `<span class="sti">${i + 1}</span>` +
           `<button type="button" class="sto" data-a="on" title="Enable / disable">${s.on ? '●' : '○'}</button>` +
-          `<span class="stn">${esc(def.name)}${s.sel ? ' <em title="Limited to a selection">⌖</em>' : ''}${skipped ? ' <em title="Pixel step skipped in JPEG mode">n/a</em>' : ''}</span>` +
+          `<span class="stn">${esc(def.name)}${s.sel ? ' <em title="Limited to a selection">⌖</em>' : ''}${maskActive(s.mask) ? ' <em title="Masked">◐</em>' : ''}${skipped ? ' <em title="Pixel step skipped in JPEG mode">n/a</em>' : ''}</span>` +
           `<span class="stp">${esc(summarize(def, s.p))}</span>` +
           `<span class="sta">` +
           (def.raw ? '' : `<button type="button" data-a="seed" title="Reseed (seed ${s.seed})">↻</button>`) +

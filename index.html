@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230d0f13'/%3E%3Crect x='2' y='4' width='12' height='3' fill='%23ff2b4e'/%3E%3Crect x='4' y='9' width='10' height='3' fill='%2312e0ff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://snicker02.github.io/snicker-kit.css">
 <script src="https://snicker02.github.io/snicker-kit.js"></script>
-<link rel="stylesheet" href="styles.css?v=3.2.0">
+<link rel="stylesheet" href="styles.css?v=3.3.0">
   <meta name="application-name" content="Databender">
 <script src="snicker-ui.js?v=1.0.1"></script>
 <!-- GoatCounter analytics (privacy-friendly, no cookies) -->
@@ -32,7 +32,9 @@
       </div>
       <canvas id="cv" width="10" height="10" hidden></canvas>
       <canvas id="gl" hidden></canvas>
+      <canvas class="maskov" id="maskov" hidden></canvas>
       <div class="selbox" id="selbox" hidden></div>
+      <div class="brushring" id="brushring" hidden></div>
       <div class="decfail" id="decfail" hidden>decode failed — showing last good frame</div>
     </div>
 
@@ -60,7 +62,7 @@
       <button id="btnBake" class="ghost" disabled title="Current result becomes the new source; stack clears">Bake</button>
       <button id="btn3D" class="ghost" disabled>▚ 3D terrain</button>
     </div>
-    <div class="hint selhint" id="selhint" hidden>Drag on the image to limit new steps to a rectangle · click to clear · Esc</div>
+    <div class="hint selhint" id="selhint" hidden>Drag on the image to limit new steps to a rectangle · click to clear · Esc · <b>B</b> brush · <b>[ ]</b> size</div>
 
     <div id="d3bar" class="panel" hidden>
       <div class="hexhead">
@@ -111,6 +113,35 @@
           <button id="stClear" class="grow">Clear stack</button>
         </div>
         <label class="chk"><input type="checkbox" id="keepStack" checked> keep stack when loading a new image</label>
+      </div>
+    </details>
+
+    <details class="mod" open id="maskMod">
+      <summary><span class="dot"></span>Mask<span class="k" id="maskK">whole image</span></summary>
+      <div class="modbody">
+        <div class="row"><span class="lab">Brush</span>
+          <select id="mBrush" class="grow"><option value="off">Off</option><option value="paint">Paint</option><option value="erase">Erase</option></select></div>
+        <div class="ctl" data-mk="brush"><div class="lab">Size <b class="val" id="mSizeV">40 px</b></div><input type="range" id="mSize" min="2" max="300" value="40"></div>
+        <div class="ctl" data-mk="brush"><div class="lab">Hardness <b class="val" id="mHardV">50%</b></div><input type="range" id="mHard" min="0" max="100" value="50"></div>
+        <div class="row"><span class="lab">Select by</span>
+          <select id="mKey" class="grow"><option value="none">Nothing (brush only)</option><option value="color">Color</option><option value="luma">Brightness</option><option value="hue">Hue</option><option value="sat">Saturation</option><option value="edges">Edges</option></select></div>
+        <div class="row" data-mk="color"><span class="lab">Color</span><input type="color" id="mColor" value="#ffdc50"></div>
+        <div class="row"><button type="button" id="mPick" class="grow" title="Click, then click the image (I) — switches Select by to Color">⌖ Pick color from image</button></div>
+        <div class="ctl" data-mk="color"><div class="lab">Tolerance <b class="val" id="mTolV">25%</b></div><input type="range" id="mTol" min="0" max="100" value="25"></div>
+        <div class="ctl" data-mk="luma sat"><div class="lab">From <b class="val" id="mLoV">60%</b></div><input type="range" id="mLo" min="0" max="100" value="60"></div>
+        <div class="ctl" data-mk="luma sat"><div class="lab">To <b class="val" id="mHiV">100%</b></div><input type="range" id="mHi" min="0" max="100" value="100"></div>
+        <div class="ctl" data-mk="hue"><div class="lab">Hue <b class="val" id="mHueV">40°</b></div><input type="range" id="mHue" min="0" max="360" value="40"></div>
+        <div class="ctl" data-mk="hue"><div class="lab">Hue width <b class="val" id="mHwV">30°</b></div><input type="range" id="mHw" min="1" max="180" value="30"></div>
+        <div class="ctl" data-mk="hue"><div class="lab">Min sat <b class="val" id="mSminV">20%</b></div><input type="range" id="mSmin" min="0" max="100" value="20"></div>
+        <div class="ctl" data-mk="edges"><div class="lab">Edge level <b class="val" id="mThrV">30%</b></div><input type="range" id="mThr" min="0" max="100" value="30"></div>
+        <div class="ctl" data-mk="color luma sat hue edges"><div class="lab">Softness <b class="val" id="mSoftV">15%</b></div><input type="range" id="mSoft" min="0" max="100" value="15"></div>
+        <div class="row" data-mk="color luma sat hue edges"><span class="lab">With brush</span>
+          <select id="mComb" class="grow"><option value="and">Both (brush × select)</option><option value="or">Either (brush + select)</option></select></div>
+        <div class="ctl"><div class="lab">Feather <b class="val" id="mFeatherV">0 px</b></div><input type="range" id="mFeather" min="0" max="60" value="0"></div>
+        <label class="chk"><input type="checkbox" id="mInv"> invert mask</label>
+        <label class="chk"><input type="checkbox" id="mShow" checked> show mask (red = untouched)</label>
+        <div class="row"><button type="button" id="mClear" class="grow">Clear brush</button><button type="button" id="mReset" class="grow">Reset mask</button></div>
+        <div class="hint" id="mHint">New steps use this mask. Click a step in Stack to edit its own mask — painting then changes that step live.</div>
       </div>
     </details>
 
@@ -189,7 +220,7 @@
 <div class="toast" id="toast"></div>
 <script src="https://snicker02.github.io/shared/bridge.js"></script>
 <script src="https://snicker02.github.io/shared/gradients.js"></script>
-<script type="module" src="main.js?v=3.2.0"></script>
-<script type="module" src="ui/kit-glue.js?v=3.2.0"></script>
+<script type="module" src="main.js?v=3.3.0"></script>
+<script type="module" src="ui/kit-glue.js?v=3.3.0"></script>
 </body>
 </html>

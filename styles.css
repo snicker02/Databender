@@ -218,3 +218,10 @@ details.mod.sk-legacy{border:0;background:transparent;overflow:visible}
 .sk-legacy .modbody.sub{padding:0}
 .sk-legacy .ctl{margin:0}
 .sk-legacy .row{gap:4px}
+
+/* mask overlay (rubylith: red = areas effects won't touch), brush ring, tool cursors */
+.maskov{position:absolute;pointer-events:none;image-rendering:auto!important;box-shadow:none!important;max-width:none!important;max-height:none!important}
+.brushring{position:absolute;pointer-events:none;border:1px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.7);mix-blend-mode:difference;z-index:3}
+.brushring.erase{border-style:dashed}
+.scope.brushing canvas#cv{cursor:none}
+.scope.picking canvas#cv{cursor:copy}

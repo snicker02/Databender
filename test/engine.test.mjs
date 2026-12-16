@@ -330,6 +330,80 @@ ok(EFFECT_LIST.length >= 40, 'effect count ' + EFFECT_LIST.length);
   console.log('mosh worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
 }
 
+// --- Masks (3.3.0): brush strokes + select-by keys, soft compositing
+{
+  const { emptyMask, maskActive, rasterStrokes, keyMask, buildMask, maskBBox, sanitizeMask, cloneMask } = await import('../engine/mask.js');
+  const { readImg } = await import('../engine/art.js');
+  const MW = 120, MH = 80;
+  // test image: left half red (200,30,30), right half gradient gray; a bright white square at (80..100, 20..40)
+  const mimg = img(MW, MH, (x, y) => (x >= 80 && x < 100 && y >= 20 && y < 40) ? [255, 255, 255] : x < 60 ? [200, 30, 30] : [x, x, x]);
+  const mb = encodeBMP(mimg), menv = { fmt: 'bmp', W: MW, H: MH, off: 54, stride: geom(MW).stride, protect: true, scanStart: 0 };
+  const D = o => decodeBMP(o, MW, MH, {}).data, d0 = D(mb);
+  ok(!maskActive(null) && !maskActive(emptyMask()), 'empty mask inactive');
+  // brush: one hard dab, radius 10px at (30,40) → area ≈ π·10²
+  const dab = { m: 'paint', r: 10 / MW, h: 1, pts: [30 / MW, 40 / MH] };
+  { const M = rasterStrokes([dab], MW, MH); let area = 0; for (const v of M) area += v; ok(Math.abs(area - Math.PI * 100) < 12, 'hard dab area ≈ πr² (' + area.toFixed(1) + ')');
+    ok(M[40 * MW + 30] === 1 && M[40 * MW + 45] === 0, 'dab inside 1, outside 0');
+    const E = rasterStrokes([dab, { m: 'erase', r: 5 / MW, h: 1, pts: [30 / MW, 40 / MH] }], MW, MH); ok(E[40 * MW + 30] === 0 && E[40 * MW + 38] === 1, 'erase cuts a hole'); }
+  // a stroke covers its whole path
+  { const M = rasterStrokes([{ m: 'paint', r: 3 / MW, h: 1, pts: [10 / MW, 10 / MH, 110 / MW, 10 / MH] }], MW, MH); let all = true; for (let x = 10; x <= 110; x++) if (M[10 * MW + x] < 0.99) all = false; ok(all, 'stroke covers its segment without gaps'); }
+  const rgb = readImg(mb, menv), K = (key) => keyMask({ ...emptyMask().key, ...key }, rgb, MW, MH), at = (M, x, y) => M[y * MW + x];
+  { const M = K({ mode: 'color', rgb: [200, 30, 30], tol: 5, soft: 2 }); ok(at(M, 10, 10) > 0.99 && at(M, 70, 10) < 0.01, 'color key picks the red half only'); }
+  { const M = K({ mode: 'luma', lo: 95, hi: 100, soft: 2 }); ok(at(M, 90, 30) > 0.99 && at(M, 70, 10) < 0.01 && at(M, 10, 10) < 0.01, 'brightness key picks the white square'); }
+  { const M = K({ mode: 'hue', hue: 0, hw: 20, soft: 5, smin: 30 }); ok(at(M, 10, 10) > 0.99 && at(M, 90, 30) < 0.01 && at(M, 70, 10) < 0.01, 'hue key: red yes, white/gray no (gray has no hue)'); }
+  { const M = K({ mode: 'sat', lo: 50, hi: 100, soft: 2 }); ok(at(M, 10, 10) > 0.99 && at(M, 70, 10) < 0.01, 'saturation key picks saturated red'); }
+  { const M = K({ mode: 'edges', thr: 20, soft: 4 }); ok(at(M, 80, 30) > 0.5 && at(M, 90, 30) < 0.01 && at(M, 10, 10) < 0.01, 'edge key fires on the square border only'); }
+  // invert, feather, combine
+  { const m = { ...emptyMask(), strokes: [dab] }, A = buildMask(m, mb, menv), I = buildMask({ ...m, inv: true }, mb, menv);
+    ok(Math.abs(A[40 * MW + 30] + I[40 * MW + 30] - 1) < 1e-6 && I[5 * MW + 5] === 1, 'invert flips the mask');
+    const F = buildMask({ ...m, feather: 4 }, mb, menv); let soft = 0; for (const v of F) if (v > 0.05 && v < 0.95) soft++; ok(soft > 60, 'feather makes a soft rim (' + soft + ' px)');
+    const key = { ...emptyMask().key, mode: 'color', rgb: [200, 30, 30], tol: 5, soft: 2 };
+    const AND = buildMask({ ...m, key, comb: 'and' }, mb, menv), OR = buildMask({ ...m, key, comb: 'or' }, mb, menv);
+    ok(AND[40 * MW + 30] === 1 && AND[40 * MW + 70] === 0 && AND[5 * MW + 5] === 0, 'brush × color = both');
+    ok(OR[5 * MW + 5] > 0.99 && OR[40 * MW + 30] === 1 && OR[40 * MW + 70] < 0.01, 'brush + color = either'); }
+  // compositing: hard mask exact, soft mask blends, rect intersects
+  const stepWith = (fx, p, mask, sel = null) => applyStep(mb, { ...makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, 5, sel), mask }, menv);
+  { const mask = { ...emptyMask(), strokes: [dab] }, M = buildMask(mask, mb, menv), o = D(stepWith('invert', {}, mask));
+    let exact = true; for (let j = 0; j < MW * MH; j++) { const i = j * 4, want = M[j] >= 1 ? 255 - d0[i] : M[j] <= 0 ? d0[i] : null; if (want !== null && o[i] !== want) exact = false; }
+    ok(exact, 'hard brush mask: inverted inside, untouched outside');
+    const soft = { ...emptyMask(), strokes: [{ ...dab, h: 0 }] }, Ms = buildMask(soft, mb, menv), os = D(stepWith('invert', {}, soft));
+    let blendOk = true, partial = 0; for (let j = 0; j < MW * MH; j++) { const m = Ms[j]; if (m > 0.1 && m < 0.9) { partial++; const i = j * 4, want = d0[i] + (255 - 2 * d0[i]) * m; if (Math.abs(os[i] - want) > 1.01) blendOk = false; } }
+    ok(partial > 50 && blendOk, 'soft mask blends by its weight (' + partial + ' partial px)');
+    const big = { ...emptyMask(), strokes: [{ m: 'paint', r: 0.6, h: 1, pts: [0.5, 0.5] }] }, sel = { x0: 0, y0: 0, x1: 0.25, y1: 1 }, oi = D(stepWith('invert', {}, big, sel));
+    ok(oi[(40 * MW + 10) * 4] === 255 - d0[(40 * MW + 10) * 4] && oi[(40 * MW + 60) * 4] === d0[(40 * MW + 60) * 4], 'mask ∩ rectangle'); }
+  // color-keyed effect only touches the keyed pixels
+  { const mask = { ...emptyMask(), key: { ...emptyMask().key, mode: 'color', rgb: [200, 30, 30], tol: 5, soft: 2 } }, o = D(stepWith('huerotate', { deg: 120 }, mask));
+    ok(o[(10 * MW + 10) * 4] !== d0[(10 * MW + 10) * 4] && o[(10 * MW + 70) * 4] === d0[(10 * MW + 70) * 4] && o[(30 * MW + 90) * 4] === d0[(30 * MW + 90) * 4], 'hue rotate keyed to red leaves gray/white alone'); }
+  // length-changing effect: confined to the mask's row band
+  { const mask = { ...emptyMask(), strokes: [{ m: 'paint', r: 4 / MW, h: 1, pts: [60 / MW, 10 / MH] }] }, o = stepWith('echo', { inten: 50 }, mask);
+    const below = 54 + (MH - 15) * geom(MW).stride; ok(o.length > mb.length && eq(o.subarray(0, below), mb.subarray(0, below)), 'echo with a brush mask stays in its row band'); }
+  ok(eq(stepWith('invert', {}, { ...emptyMask(), strokes: [{ m: 'erase', r: 0.5, h: 1, pts: [0.5, 0.5] }] }), mb), 'an all-erased mask leaves the image untouched');
+  // JPEG: brush rows slice the scan; color keys are ignored (bytes aren't pixels)
+  { const app0 = [0xFF, 0xE0, 0x00, 0x10, ...new Array(14).fill(0)], sos = [0xFF, 0xDA, 0x00, 0x0C, ...new Array(10).fill(1)], scan = Array.from({ length: 400 }, (_, i) => (i * 7) & 0x7F);
+    const j = Uint8Array.from([0xFF, 0xD8, ...app0, ...sos, ...scan, 0xFF, 0xD9]), st0 = 2 + app0.length + sos.length, jenv = { fmt: 'jpeg', W: 100, H: 100, off: 0, stride: 300, protect: true, scanStart: st0 };
+    const run = mask => applyStep(j, { ...makeStep('invert', {}, 1), mask }, jenv);
+    const top = run({ ...emptyMask(), strokes: [{ m: 'paint', r: 0.05, h: 1, pts: [0.5, 0.1] }] });
+    let lo = Infinity, hi = -1; for (let i = 0; i < j.length; i++) if (top[i] !== j[i]) { lo = Math.min(lo, i); hi = i; }
+    ok(lo >= st0 && hi < st0 + 400 * 0.2, 'jpeg: brush near the top edits only the start of the scan');
+    ok(eq(run({ ...emptyMask(), key: { ...emptyMask().key, mode: 'color' } }), run(null)), 'jpeg: a color key alone does not restrict'); }
+  // recipes carry masks; sanitize rejects junk
+  { const mask = { ...emptyMask(), strokes: [dab], key: { ...emptyMask().key, mode: 'luma', lo: 40 }, inv: true, feather: 3 };
+    const steps = [{ ...makeStep('invert', {}, 3), mask }, makeStep('noise', { amt: 4 }, 4)];
+    const back = parseRecipe(serializeRecipe({ fmt: 'bmp', steps }));
+    ok(back.steps[0].mask && back.steps[0].mask.strokes.length === 1 && back.steps[1].mask === null, 'recipe round-trips the mask');
+    ok(eq(runSteps(mb, back.steps, menv), runSteps(mb, steps, menv)), 'recipe with mask reproduces the image');
+    ok(sanitizeMask({ strokes: 'x', key: { mode: 'evil' } }) === null && sanitizeMask(null) === null, 'junk masks rejected');
+    const odd = sanitizeMask({ strokes: [{ m: 'paint', r: 9, h: -1, pts: [0.1, 0.2, 0.3] }] });
+    ok(odd && odd.strokes[0].pts.length === 2 && odd.strokes[0].r === 1 && odd.strokes[0].h === 0, 'sanitize clamps values and drops a dangling coordinate');
+    const c2 = cloneMask(mask); c2.strokes[0].pts[0] = 9; ok(mask.strokes[0].pts[0] !== 9, 'cloneMask is deep'); }
+  // speed: 1200x900 with 60 strokes, edge key, feather 20
+  { const BW = 1200, BH = 900, big = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
+    const benv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0 };
+    const strokes = Array.from({ length: 60 }, (_, k) => ({ m: k % 5 ? 'paint' : 'erase', r: 0.03, h: 0.5, pts: Array.from({ length: 40 }, (_, i) => (i % 2 ? 0.5 + 0.4 * Math.sin(k + i * 0.1) : (i / 40 + k / 60) % 1)) }));
+    const t0 = performance.now(); buildMask({ ...emptyMask(), strokes, key: { ...emptyMask().key, mode: 'edges' }, feather: 20 }, big, benv); const ms = performance.now() - t0;
+    ok(ms < 1500, 'mask build at 1200x900 (60 strokes, edges, feather) ' + ms.toFixed(0) + ' ms'); console.log('mask build ms:', ms.toFixed(0)); }
+}
+
 // --- UI fit: in a snicker-kit palette column a slider's label + widest readout must fit (~15 chars)
 for (const d of EFFECT_LIST.filter(e => e.group)) for (const q of d.params) {
   if (q.t !== 'range') continue;
