@@ -4,6 +4,7 @@ import { jpegLayout, sanitizeJPEG, scanEnd } from '../engine/jpeg.js';
 import { EFFECTS, EFFECT_LIST, GROUPS, defaultParams, randomParams, summarize } from '../engine/effects.js';
 import { applyStep, replay, runSteps, makeStep, randomSteps, serializeRecipe, parseRecipe, cloneSteps } from '../engine/pipeline.js';
 import { mulberry32 } from '../engine/util.js';
+import { frameSteps, trackValue, trackT, sequence, ease, SEED } from '../engine/anim.js';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL:', m); } };
@@ -577,6 +578,37 @@ for (const d of EFFECT_LIST.filter(e => e.group)) for (const q of d.params) {
   if (q.t !== 'range') continue;
   const w = Math.max(...[q.min, q.max, q.def].map(v => String(q.fmt ? q.fmt(v) : v).length));
   ok(q.label.length + w <= 15, d.id + ' "' + q.label + '" fits a kit column (' + (q.label.length + w) + ' chars)');
+}
+
+// ---------- animation tracks ----------
+{
+  const env = { fmt: 'bmp', W, H, off: BMP_HEADER, stride: geom(W).stride, protect: true, scanStart: 0 };
+  const steps = [makeStep('datamosh', defaultParams(EFFECTS.datamosh), 11), makeStep('noise', defaultParams(EFFECTS.noise), 22), makeStep('huerotate', defaultParams(EFFECTS.huerotate), 33)];
+  const qF = EFFECTS.datamosh.params.find(q => q.k === 'frames');
+  const tr = { step: 0, fx: 'datamosh', param: 'frames', from: 1, to: 6, ease: 'linear', start: 0, end: 5 };
+  ok([0, 1, 2, 3, 4, 5].map(i => trackValue(tr, qF, i)).join() === '1,2,3,4,5,6', 'linear frames 1..6');
+  const late = { ...tr, start: 4, end: 9 };
+  ok(trackValue(late, qF, 0) === 1 && trackValue(late, qF, 4) === 1 && trackValue(late, qF, 9) === 6 && trackValue(late, qF, 12) === 6, 'holds before start and after end');
+  ok(trackT({ start: 3, end: 3 }, 2) === 0 && trackT({ start: 3, end: 3 }, 3) === 1, 'zero-length track jumps at its frame');
+  ok(Math.abs(ease(0.5, 'smooth') - 0.5) < 1e-9 && ease(0.5, 'in') === 0.25 && ease(0.5, 'out') === 0.75 && ease(0, 'out') === 0 && ease(1, 'in') === 1, 'easing curves');
+  const qOut = { ...qF, min: 1, max: 32 };
+  ok(trackValue({ ...tr, from: 1, to: 999 }, qOut, 5) === 32, 'clamped to the param range');
+  // two tracks on different steps + a second setting of the same step
+  const hueQ = EFFECTS.huerotate.params.find(q => q.t === 'range');
+  const tracks = [tr, { step: 2, fx: 'huerotate', param: hueQ.k, from: hueQ.min, to: hueQ.max, ease: 'linear', start: 0, end: 5 },
+    { step: 0, fx: 'datamosh', param: 'motion', from: 0, to: 50, ease: 'linear', start: 0, end: 5 },
+    { step: 1, fx: 'noise', param: SEED, start: 2, end: 4 }];
+  const f0 = frameSteps(steps, tracks, 0, EFFECTS), f5 = frameSteps(steps, tracks, 5, EFFECTS);
+  ok(f0[0].p.frames === 1 && f5[0].p.frames === 6 && f0[0].p.motion === 0 && f5[0].p.motion === 50, 'two settings of one step animate together');
+  ok(f0[2].p[hueQ.k] === hueQ.min && f5[2].p[hueQ.k] === hueQ.max, 'a second step animates at the same time');
+  ok(steps[0].p.frames === defaultParams(EFFECTS.datamosh).frames && steps[0].p.motion === defaultParams(EFFECTS.datamosh).motion, 'frameSteps does not mutate the stack');
+  const seeds = [0, 1, 2, 3, 4, 5, 6].map(i => frameSteps(steps, tracks, i, EFFECTS)[1].seed);
+  ok(seeds[0] === 22 && seeds[1] === 22 && seeds[2] === 22, 'seed track keeps the original seed up to its start');
+  ok(new Set(seeds.slice(2, 5)).size === 3 && seeds[5] === seeds[4] && seeds[6] === seeds[4], 'seed rerolls inside its range, holds after');
+  ok(frameSteps(steps, [{ ...tr, fx: 'hue' }], 3, EFFECTS)[0] === steps[0], 'stale track (fx mismatch) is ignored');
+  const b0 = runSteps(bmp, f0, env), b5 = runSteps(bmp, f5, env), b0b = runSteps(bmp, frameSteps(steps, tracks, 0, EFFECTS), env);
+  ok(!eq(b0, b5) && eq(b0, b0b), 'frames differ and are deterministic');
+  ok(sequence(4, 10, 'once').join() === '0,1,2,3' && sequence(4, 10, 'pingpong').join() === '0,1,2,3,2,1' && sequence(3, 2, 'hold').join() === '0,1,2,2,2', 'sequence modes');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

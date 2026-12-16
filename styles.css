@@ -239,4 +239,15 @@ details.mod.sk-legacy{border:0;background:transparent;overflow:visible}
 .anbar{flex:1;height:4px;background:var(--edge);min-width:60px}
 .anbar i{display:block;height:100%;width:0;background:var(--cyan)}
 .anprog button{padding:4px 8px}
-#anRange input{width:70px}
+/* Animate tracks */
+.antracks{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+.antrack{border:1px solid var(--edge);border-radius:2px;padding:6px;display:flex;flex-direction:column;gap:5px;background:rgba(0,0,0,.15)}
+.antr-row{display:flex;align-items:center;gap:5px;min-width:0}
+.antr-row[hidden]{display:none}
+.antr-row select{flex:1;min-width:0}
+.antr-row input[type=number]{flex:1;min-width:0;width:0}
+.antr-n{font-family:var(--mono);font-size:10.5px;color:var(--cyan);min-width:14px;text-align:center}
+.antr-l{font-family:var(--mono);font-size:10.5px;color:var(--mute);white-space:nowrap}
+.antr-del{padding:2px 8px;min-height:0}
+.antr-bar{position:relative;height:4px;background:var(--edge)}
+.antr-bar i{position:absolute;top:0;bottom:0;background:var(--cyan)}

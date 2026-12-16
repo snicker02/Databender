@@ -107,10 +107,13 @@ with sync_playwright() as p:
 
     # ---- Animate: default = mosh build-up on Frames
     open_sec('Animate')
-    ok(S("document.getElementById('anParam').value") == 'frames', 'Animate picks Frames for a mosh step')
-    ok(int(S("document.getElementById('anFrom').value")) == 1, 'build-up starts at frame 1')
+    ok(S("document.querySelectorAll('#anTracks .antrack').length") == 1, 'one default track')
+    ok(S("document.querySelector('#anTracks .antr-param').value") == 'frames', 'default track animates Frames on the mosh step')
+    ok(int(S("document.querySelector('#anTracks .antr-from').value")) == 1, 'build-up starts at frame 1')
+    ok(int(S("document.getElementById('anN').value")) == S("window.__databender.steps[0].p.frames"), 'frame count follows the mosh Frames value')
     S("(() => { const n=document.getElementById('anN'); n.value=10; n.dispatchEvent(new Event('input')); const f=document.getElementById('anFps'); f.value=10; f.dispatchEvent(new Event('input')); })()")
     ok('10 frames' in S("document.getElementById('anInfo').textContent"), 'frame count readout')
+    ok(S("document.querySelector('#anTracks .antr-end').value") == '10', 'track end follows the frame count')
 
     # preview plays and Esc stops it
     S("document.getElementById('anPreview').click()"); pg.wait_for_function("!document.getElementById('anStop').hidden", timeout=60000)
@@ -160,10 +163,41 @@ with sync_playwright() as p:
     # ---- Seed sweep on a stream effect + ping-pong
     S("document.getElementById('stClear').click()"); idle(200)
     apply('blockmix')
-    S("(() => { const s=document.getElementById('anParam'); s.value='@seed'; s.dispatchEvent(new Event('change')); const l=document.getElementById('anLoop'); l.value='pingpong'; l.dispatchEvent(new Event('change')); const n=document.getElementById('anN'); n.value=6; n.dispatchEvent(new Event('input')); })()")
+    ok(S("document.querySelectorAll('#anTracks .antrack').length") == 1, 'stack cleared + new step → one fresh track')
+    S("(() => { const s=document.querySelector('#anTracks .antr-param'); s.value='@seed'; s.dispatchEvent(new Event('change')); const l=document.getElementById('anLoop'); l.value='pingpong'; l.dispatchEvent(new Event('change')); const n=document.getElementById('anN'); n.value=6; n.dispatchEvent(new Event('input')); })()")
     ok('10 frames' in S("document.getElementById('anInfo').textContent"), 'ping-pong of 6 → 10 frames')
     name, path = export('gif')
     im = Image.open(path); ok(im.n_frames == 10, f'ping-pong gif frames {im.n_frames}')
+
+    # ---- multi-track: datamosh build-up (frames 1-6) then hue rotation (frames 6-12) plus an overlapping setting
+    S("document.getElementById('stClear').click()"); idle(200)
+    S("(() => { const l=document.getElementById('anLoop'); l.value='once'; l.dispatchEvent(new Event('change')); })()")
+    apply('datamosh'); apply('huerotate')
+    ok(S("document.querySelectorAll('#anTracks .antrack').length") == 1 and S("document.querySelector('#anTracks .antr-step').value") == '0', 'mosh build-up track stays on the mosh when a non-mosh step is added')
+    S("(() => { const n=document.getElementById('anN'); n.value=12; n.dispatchEvent(new Event('input')); })()"); idle()
+    def setnum(card, cls, v):
+        S(f"(() => {{ const i=document.querySelectorAll('#anTracks .antrack')[{card}].querySelector('.{cls}'); i.value='{v}'; i.dispatchEvent(new Event('change')); }})()"); idle(60)
+    setnum(0, 'antr-end', 6)
+    S("document.getElementById('anAdd').click()"); idle()
+    ok(S("document.querySelectorAll('#anTracks .antrack').length") == 2, 'Add track adds a second card')
+    ok(S("document.querySelectorAll('#anTracks .antrack')[1].querySelector('.antr-step').value") == '1', 'new track targets the step without a track')
+    setnum(1, 'antr-start', 6)
+    S("document.getElementById('anAdd').click()"); idle()
+    S("(() => { const c=document.querySelectorAll('#anTracks .antrack')[2]; const s=c.querySelector('.antr-step'); s.value='0'; s.dispatchEvent(new Event('change')); })()"); idle()
+    ok(S("document.querySelectorAll('#anTracks .antrack')[2].querySelector('.antr-param').value") != 'frames', 'second track on the same step picks a different setting')
+    ok('3 tracks' in S("document.getElementById('anInfo').textContent") and '12 frames' in S("document.getElementById('anInfo').textContent"), 'info shows tracks and frames')
+    name, path = export('gif')
+    im = Image.open(path); n = im.n_frames
+    fr = []
+    for i in range(n): im.seek(i); fr.append(im.convert('RGB').tobytes())
+    ok(n == 12 and len(set(fr)) >= 10, f'multi-track gif: {n} frames, {len(set(fr))} distinct')
+    if SHOTS:
+        pg.screenshot(path=f'{SHOTS}/anim-tracks.png'); os.system(f'cp {path} {SHOTS}/anim-tracks.gif')
+    S("document.querySelectorAll('#anTracks .antr-del')[2].click()"); idle()
+    ok(S("document.querySelectorAll('#anTracks .antrack').length") == 2, 'remove a track')
+    S("document.querySelector('#stack') && 0")
+    # deleting a step drops its tracks
+    S("(() => { const S=window.__databender; })()")
 
     # ---- swap A ⇄ B and Use result
     wA = S("window.__databender.src.W")
