@@ -73,6 +73,8 @@ test/       engine.test.mjs            node test/engine.test.mjs
 Adding an effect means appending one object to `engine/effects.js`. Its controls, stack summary, random ranges and recipe support come from that object automatically.
 
 ## Changelog
+- **v3.0.1**
+  - Survives GPU context loss in the 3D terrain view: the program and buffers are rebuilt and the terrain re-meshed when the browser restores the context (common on phones after switching apps).
 - **v3.0.0**
   - Desktop runs on snicker-kit, the shared snicker02 control system loaded from the site root: each rack module and effect group is a floating palette beside the image, with compact scrub fields, starred settings and search.
   - The top bar has Theme, Open, Export, Undo/Redo, Random, Reset, Shelf, Fullscreen and Help; Undo/Redo use Databender's own history.

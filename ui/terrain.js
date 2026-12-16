@@ -116,7 +116,7 @@ export function createTerrain(glc, cv, $, toast, download) {
     gl.viewport(0, 0, glc.width, glc.height);
   }
   function draw() {
-    const gl = V.gl; if (!gl) return;
+    const gl = V.gl; if (!gl || V.lost) return;
     if (V.dirty) build();
     size();
     gl.clearColor(0.051, 0.059, 0.075, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -149,6 +149,11 @@ export function createTerrain(glc, cv, $, toast, download) {
     glc.hidden = true; $('d3bar').hidden = true; cv.hidden = false;
     document.body.classList.remove('v3'); $('btn3D').classList.remove('primary');
   }
+
+  // GPU context loss (phones reclaim it when the tab is backgrounded): stop drawing, then rebuild
+  // the program and buffers and re-mesh the terrain from the current image on restore.
+  glc.addEventListener('webglcontextlost', e => { e.preventDefault(); V.lost = true; });
+  glc.addEventListener('webglcontextrestored', () => { V.lost = false; V.gl = null; if (init()) V.dirty = true; });
 
   // input
   glc.addEventListener('contextmenu', e => e.preventDefault());
