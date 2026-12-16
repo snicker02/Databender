@@ -125,35 +125,6 @@ export const GLITCH_EFFECTS = [
       }
       return fromYCC(Y, Cb, Cr);
     }) },
-  { id: 'datamosh', name: 'Datamosh', group: 'codec', kind: 'pixel', hint: 'Fake P-frames: macroblocks keep reusing their motion vectors on stale pixels, so the image bleeds and drags.',
-    params: [{ k: 'blk', t: 'range', label: 'Block', min: 8, max: 48, step: 8, def: 16, fmt: px },
-      { k: 'motion', t: 'range', label: 'Motion', min: 0, max: 48, def: 10, fmt: px, rnd: [3, 24] },
-      { k: 'frames', t: 'range', label: 'Frames', min: 1, max: 16, def: 6, rnd: [2, 12] },
-      { k: 'cover', t: 'range', label: 'Coverage', min: 0, max: 100, def: 60, fmt: pct, rnd: [30, 100] },
-      { k: 'flow', t: 'seg', label: 'Vectors', opts: [['swirl', 'Coherent'], ['chaos', 'Chaotic']], def: 'swirl', rnd: [0, 0.3] }],
-    apply: art((s, p, c, W, H) => {
-      const B = Math.max(4, p.blk | 0), r = c.rng, bw = Math.ceil(W / B), bh = Math.ceil(H / B), n = bw * bh, M = p.motion;
-      const VX = new Float32Array(n), VY = new Float32Array(n), on = new Uint8Array(n);
-      const a1 = r() * 6.283, a2 = r() * 6.283, a3 = r() * 6.283, a4 = r() * 6.283;
-      for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
-        const k = by * bw + bx;
-        if (p.flow === 'chaos') { VX[k] = Math.round((r() * 2 - 1) * M); VY[k] = Math.round((r() * 2 - 1) * M); }
-        else { VX[k] = Math.round(M * (Math.sin(bx * 0.35 + a1) + 0.6 * Math.sin(by * 0.5 + a2)) / 1.6); VY[k] = Math.round(M * (Math.cos(by * 0.35 + a3) + 0.6 * Math.cos(bx * 0.45 + a4)) / 1.6); }
-        on[k] = r() < p.cover / 100 ? 1 : 0;
-      }
-      let cur = s.slice();
-      for (let f = 0; f < (p.frames | 0); f++) {
-        const nxt = cur.slice();
-        for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
-          const k = by * bw + bx; if (!on[k]) continue;
-          const vx = VX[k], vy = VY[k];
-          for (let y = by * B; y < Math.min(H, by * B + B); y++) for (let x = bx * B; x < Math.min(W, bx * B + B); x++)
-            copyPx(nxt, (y * W + x) * 3, cur, (mir(y - vy, H) * W + mir(x - vx, W)) * 3);
-        }
-        cur = nxt;
-      }
-      return cur;
-    }) },
   { id: 'packetloss', name: 'Packet loss', group: 'codec', kind: 'pixel', hint: 'Streaming dropouts: bursts of lost macroblocks, filled the way broken decoders do (smear, green, gray, shifted).',
     params: [{ k: 'blk', t: 'range', label: 'Block', min: 8, max: 32, step: 8, def: 16, fmt: px },
       { k: 'loss', t: 'range', label: 'Loss', min: 0, max: 60, def: 10, fmt: pct, rnd: [3, 25] },
