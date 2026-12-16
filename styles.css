@@ -251,3 +251,11 @@ details.mod.sk-legacy{border:0;background:transparent;overflow:visible}
 .antr-del{padding:2px 8px;min-height:0}
 .antr-bar{position:relative;height:4px;background:var(--edge)}
 .antr-bar i{position:absolute;top:0;bottom:0;background:var(--cyan)}
+/* ⚄ per-effect dice */
+.fxdice{margin-left:2px;padding:0 3px;min-height:0;height:24px;min-width:24px;display:inline-flex;align-items:center;justify-content:center;line-height:1;letter-spacing:0;text-transform:none;background:transparent;border:1px solid var(--edge);color:var(--mute);cursor:pointer}
+.fxdice:hover:not(:disabled){color:var(--cyan);border-color:var(--cyan)}
+.fxdice{flex:none;align-self:flex-start}
+.fxhl{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:3px 7px}
+.fxname{min-width:0;overflow-wrap:break-word;hyphens:auto;-webkit-hyphens:auto;letter-spacing:.07em}
+.fxhl .fxtag{margin-left:auto;white-space:nowrap}
+@media (pointer:coarse){.fxdice{min-width:38px;height:34px}.fxdice svg{width:19px;height:19px}}

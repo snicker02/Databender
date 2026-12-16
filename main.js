@@ -1,7 +1,7 @@
 // DATABENDER v2 — app wiring. Engine lives in ./engine, UI pieces in ./ui.
 import { encodeBMP, decodeBMP, bmpInfo, isBMP, geom, BMP_HEADER } from './engine/bmp.js';
 import { isJPEG, jpegLayout, sanitizeJPEG } from './engine/jpeg.js';
-import { EFFECTS } from './engine/effects.js';
+import { EFFECTS, randomParams } from './engine/effects.js';
 import { replay, runSteps, makeStep, cloneSteps, randomSteps, serializeRecipe, parseRecipe, regionOf, stepActive } from './engine/pipeline.js';
 import { mulberry32, mixSeed } from './engine/util.js';
 import { buildRack } from './ui/panel.js';
@@ -18,7 +18,7 @@ import { createAnimate } from './ui/animate.js';
 import { recordVideo, recordGIF, QUALITY } from './ui/record.js';
 import { frameSteps } from './engine/anim.js';
 
-export const VERSION = '3.6.1';
+export const VERSION = '3.7.0';
 const MAXDIM = 1200, UNDO_CAP = 100;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -284,6 +284,30 @@ function onParam(fx, params) {
   if (st && st.fx === fx) { coalescedUndo(); st.p = params; schedule(S.edit); }
   else updateReadouts();
 }
+/** ⚄ on an effect: random settings; applies it as a new step, or rerolls the step of that effect being edited. */
+function onDice(fx, onlyControls) {
+  const d = def(fx);
+  const r = mulberry32(mixSeed(S.seed, 0xD1CE + S.counter++)), cur = rack.get(fx);
+  const p = randomParams(d, r);
+  for (const q of d.params) if (q.t === 'text' || q.t === 'iris') { p[q.k] = cur[q.k]; if (q.t === 'iris') p.irisName = cur.irisName; }
+  const st = S.steps[S.edit];
+  if (onlyControls || !S.base) {
+    rack.set(fx, p);
+    if (st && st.fx === fx) { pushUndo(); st.p = { ...st.p, ...p }; schedule(S.edit); }
+    else updateReadouts();
+    toast(d.name + ' · random settings' + (S.base && !(st && st.fx === fx) ? ' — + Apply to use them' : ''));
+    return;
+  }
+  if (st && st.fx === fx) {
+    pushUndo(); rack.set(fx, p); st.p = rack.get(fx); st.seed = nextSeed(); schedule(S.edit);
+    toast(d.name + ' · step ' + (S.edit + 1) + ' rerolled');
+    return;
+  }
+  rack.set(fx, p);
+  const n = S.steps.length;
+  onApply(fx, rack.get(fx));
+  if (S.steps.length > n) startEdit(S.steps.length - 1);
+}
 function startEdit(i) {
   const st = S.steps[i]; if (!st) return;
   const d = def(st.fx);
@@ -368,7 +392,7 @@ async function loadRecipeText(text) {
 }
 
 // ---------- build UI ----------
-const rack = buildRack($('fxRack'), { onApply, onParam });
+const rack = buildRack($('fxRack'), { onApply, onParam, onDice });
 const stack = createStack($('stack'), stackHandlers);
 const hex = createHex({
   scroll: $('hexscroll'), inner: $('hexinner'),

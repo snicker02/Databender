@@ -2,10 +2,12 @@
 import { GROUPS, EFFECT_LIST, defaultParams } from '../engine/effects.js';
 
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const DIE = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
+  '<g fill="currentColor"><circle cx="5" cy="5" r="1.25"/><circle cx="11" cy="5" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="5" cy="11" r="1.25"/><circle cx="11" cy="11" r="1.25"/></g></svg>';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /**
- * handlers: onApply(fx, params), onParam(fx, params), onFocusFx(fx)
+ * handlers: onApply(fx, params), onParam(fx, params), onFocusFx(fx), onDice(fx, onlyControls)
  * returns API to read/write controls and reflect editing / container state.
  */
 export function buildRack(container, handlers) {
@@ -27,10 +29,17 @@ export function buildRack(container, handlers) {
 
   function buildBlock(def) {
     const el = h('div', 'fx'); el.dataset.fx = def.id;
-    const head = h('div', 'fxhead', `<span class="fxname">${esc(def.name)}</span>` +
+    // name, badges and the editing tag wrap inside .fxhl so the die stays top-right in narrow palettes
+    const head = h('div', 'fxhead', `<span class="fxhl"><span class="fxname">${esc(def.name)}</span>` +
       (def.kind === 'pixel' ? '<span class="badge" title="Needs BMP pixel layout">px</span>' : '') +
       (def.len ? '<span class="badge len" title="Changes file length">±len</span>' : '') +
-      '<span class="fxtag"></span>');
+      '<span class="fxtag"></span></span>');
+    // ⚄ randomize this effect: rolls its settings and applies (or rerolls the step being edited)
+    const dice = h('button', 'fxdice', DIE); dice.type = 'button'; dice.dataset.sk = 'keep';
+    dice.title = 'Random settings for ' + def.name + ' — applies it, click again to reroll that step (Shift-click: only set the sliders)';
+    dice.setAttribute('aria-label', 'Randomize ' + def.name);
+    dice.addEventListener('click', e => { if (handlers.onDice) handlers.onDice(def.id, e.shiftKey); });
+    head.appendChild(dice);
     el.appendChild(head);
     const values = defaultParams(def), setters = {};
     const emit = () => handlers.onParam(def.id, { ...values });
@@ -104,7 +113,7 @@ export function buildRack(container, handlers) {
     btn.addEventListener('click', () => handlers.onApply(def.id, { ...values }));
     el.appendChild(btn);
     el.addEventListener('pointerdown', () => handlers.onFocusFx && handlers.onFocusFx(def.id), true);
-    blocks[def.id] = { el, values, setters, readout, btn, tag: head.querySelector('.fxtag'), def };
+    blocks[def.id] = { el, values, setters, readout, btn, dice, tag: head.querySelector('.fxtag'), def };
     return el;
   }
 
@@ -127,7 +136,7 @@ export function buildRack(container, handlers) {
       for (const id in blocks) {
         const b = blocks[id], off = fmt === 'jpeg' && b.def.kind === 'pixel';
         b.el.classList.toggle('na', off);
-        b.btn.disabled = off;
+        b.btn.disabled = off; b.dice.disabled = off;
         b.btn.title = off ? 'Pixel effects need the BMP container' : '';
       }
     },
