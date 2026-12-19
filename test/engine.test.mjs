@@ -770,6 +770,74 @@ for (const d of EFFECT_LIST.filter(e => e.group)) for (const q of d.params) {
   console.log('glitch-4 worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
 }
 
+const mirIdx = (v, n) => { const per = 2 * n - 2; let k = Math.round(v) % per; if (k < 0) k += per; return k < n ? k : per - k; };
+// --- Physical groups (3.10.0): Sensor, Analog, Feedback
+{
+  const { readImg } = await import('../engine/art.js');
+  const PW = 80, PH = 56, pimg = img(PW, PH, (x, y) => [(x * 29 + y * 5) & 255, (y * 41 + x * 3) & 255, ((x * 9) ^ (y * 13)) & 255]);
+  const pb = encodeBMP(pimg), penv = { fmt: 'bmp', W: PW, H: PH, off: 54, stride: geom(PW).stride, protect: true, scanStart: 0, base: null };
+  const D = o => decodeBMP(o, PW, PH, {}).data, d0 = D(pb);
+  const run = (fx, p, seed = 1, b = pb) => applyStep(b, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, seed), penv);
+  const maxDiff = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) if ((i & 3) !== 3) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+  const ids = { sensor: ['rollshutter', 'ccdsmear', 'sensornoise', 'lensca'], analog: ['filmdamage', 'lightleak', 'photocopy', 'riso', 'fax'], feedback: ['vfeedback', 'droste'] };
+  for (const [g, list] of Object.entries(ids)) {
+    ok(GROUPS.some(x => x[0] === g), 'group ' + g + ' registered');
+    for (const fx of list) {
+      ok(EFFECTS[fx] && EFFECTS[fx].group === g && EFFECTS[fx].kind === 'pixel', fx + ' in ' + g);
+      const a = run(fx, {}), b = run(fx, {});
+      ok(eq(a, b) && a.length === pb.length, fx + ' deterministic, length kept');
+    }
+  }
+  // neutral settings are exact no-ops
+  const neutral = { rollshutter: { skew: 0, wobble: 0, stretch: 0, flash: 0 }, sensornoise: { iso: 0, chroma: 0, banding: 0, hot: 0, dead: 0 }, lensca: { lateral: 0, fringe: 0, distort: 0, vignette: 0 },
+    filmdamage: { scratch: 0, dust: 0, hair: 0, grain: 0, burn: 0, fade: 0 }, lightleak: { amount: 0 }, vfeedback: { zoom: 100, rot: 0, sx: 0, sy: 0, hue: 0 } };
+  for (const [fx, p] of Object.entries(neutral)) ok(maxDiff(D(run(fx, p)), d0) <= 1, fx + ' neutral settings = source');
+  ok(maxDiff(D(run('vfeedback', { mix: 0, rot: 20 })), d0) === 0, 'feedback 0 % = source');
+  for (const fx of Object.values(ids).flat()) ok(maxDiff(D(run(fx, fx === 'ccdsmear' ? { thresh: 120 } : fx === 'droste' ? {} : {})), d0) > 0, fx + ' changes the image');
+  // rolling shutter: skew moves rows by skew·(t − ½)
+  { const o = D(run('rollshutter', { skew: 40, wobble: 0, stretch: 0, flash: 0 })), y = PH - 1, x = 10, sx = x - 20;
+    ok(maxDiff(o.subarray((y * PW + x) * 4, (y * PW + x) * 4 + 3), d0.subarray((y * PW + mirIdx(sx, PW)) * 4, (y * PW + mirIdx(sx, PW)) * 4 + 3)) <= 1, 'bottom row shifted by skew/2'); }
+  // CCD smear: a single highlight streaks its own column (or row)
+  { const dark = encodeBMP(img(PW, PH, (x, y) => (x === 30 && y === 20 ? [255, 255, 255] : [20, 20, 20]))), o = D(run('ccdsmear', { bloom: 0, smear: 100 }, 1, dark));
+    ok(o[(50 * PW + 30) * 4] > 35 && o[(50 * PW + 31) * 4] < 25 && o[(5 * PW + 30) * 4] > 35, 'vertical smear: whole column, not its neighbour (' + o[(50 * PW + 30) * 4] + ')');
+    const oh = D(run('ccdsmear', { bloom: 0, smear: 100, dir: 'h' }, 1, dark)); ok(oh[(20 * PW + 70) * 4] > 35 && oh[(21 * PW + 70) * 4] < 25, 'horizontal smear: whole row');
+    ok(maxDiff(D(run('ccdsmear', {}, 1, encodeBMP(img(PW, PH, () => [60, 60, 60])))), decodeBMP(encodeBMP(img(PW, PH, () => [60, 60, 60])), PW, PH, {}).data) === 0, 'no highlights → no smear');
+    const mg = D(run('ccdsmear', { bloom: 0, smear: 100, tint: 'magenta' }, 1, dark)); ok(mg[(50 * PW + 30) * 4 + 1] < mg[(50 * PW + 30) * 4 + 2], 'magenta smear is magenta'); }
+  { const o = D(run('sensornoise', { iso: 0, chroma: 0, banding: 0, hot: 0, dead: 200 }, 3)); let black = 0; for (let i = 0; i < o.length; i += 4) if (!o[i] && !o[i + 1] && !o[i + 2]) black++; ok(black >= 150, 'dead pixels are black (' + black + ')'); }
+  { const o = D(run('lensca', { lateral: 100, fringe: 0, distort: 0, vignette: 0 })), c = ((PH >> 1) * PW + (PW >> 1)) * 4;
+    ok(Math.abs(o[c + 1] - d0[c + 1]) <= 2 && maxDiff(o, d0) > 3, 'colour split leaves the centre, moves the corners');
+    const v = D(run('lensca', { lateral: 0, fringe: 0, distort: 0, vignette: 100 })); ok(v[0] < d0[0] || d0[0] === 0, 'vignette darkens corners'); }
+  { const o = D(run('lightleak', { amount: 100, count: 3 })); let lighter = true; for (let i = 0; i < o.length; i++) if ((i & 3) !== 3 && o[i] < d0[i]) lighter = false; ok(lighter && maxDiff(o, d0) > 20, 'light leak only lightens'); }
+  { const o = D(run('photocopy', { gens: 3 })); let grey = true; for (let i = 0; i < o.length; i += 4) if (Math.abs(o[i] - o[i + 2]) > 30 || o[i] < o[i + 2] - 4) grey = false; ok(grey, 'black toner on paper: colours on the ink–paper line'); }
+  { const white = encodeBMP(img(PW, PH, () => [255, 255, 255])), o = D(run('riso', { grain: 0, misreg: 0, paper: 'white' }, 1, white));
+    ok(o[100 * 4] === 0xfb && o[100 * 4 + 1] === 0xfb && o[100 * 4 + 2] === 0xf8, 'riso on white: bare paper');
+    const blk = encodeBMP(img(PW, PH, () => [0, 0, 0])), k = D(run('riso', { grain: 0, misreg: 0, inks: 'mono', density: 100 }, 1, blk)); ok(k[100 * 4] < 40, 'riso black ink on black: dark'); }
+  { const o = D(run('fax', { errors: 60 })); const cols = new Set(); for (let i = 0; i < o.length; i += 4) cols.add(o[i] + ',' + o[i + 1] + ',' + o[i + 2]); ok(cols.size === 2, 'fax is two colours (' + cols.size + ')');
+    ok(!eq(run('fax', { errors: 0 }), run('fax', { errors: 100 })), 'line errors change the fax'); }
+  // feedback: a zooming loop leaves the centre as the source and pulls it outward
+  { const sm = encodeBMP(img(PW, PH, (x, y) => [x * 3, y * 4, 128])), ds = decodeBMP(sm, PW, PH, {}).data, o = D(run('vfeedback', { zoom: 120, rot: 0, iter: 10, mix: 100, blend: 'mix', edge: 'black' }, 1, sm)), c = ((PH >> 1) * PW + (PW >> 1)) * 4;
+    ok(Math.abs(o[c] - ds[c]) <= 3 && Math.abs(o[4] - ds[4]) > 20, 'zoom loop: centre stays, edges pulled from the middle'); }
+  { const sm = encodeBMP(img(PW, PH, () => [200, 60, 40])), h = decodeBMP(run('vfeedback', { zoom: 100, rot: 0, iter: 1, mix: 100, hue: 120 }, 1, sm), PW, PH, {}).data, i = (20 * PW + 20) * 4;
+    ok(h[i + 1] > h[i] && Math.abs((0.2126 * h[i] + 0.7152 * h[i + 1] + 0.0722 * h[i + 2]) - (0.2126 * 200 + 0.7152 * 60 + 0.0722 * 40)) < 12, 'hue / pass rotates red toward green, keeps luminance'); }
+  // Droste frame: outside the inner copy is the source; the centre holds a scaled copy
+  { const o = D(run('droste', { scale: 50, levels: 6, turn: 0, cx: 50, cy: 50 })); ok(maxDiff(o.subarray(0, 4 * 3), d0.subarray(0, 4 * 3)) === 0, 'Droste corner = source');
+    ok(maxDiff(o, d0) > 20, 'Droste nests a copy'); }
+  // Droste spiral is seamless: on an angle-only source the twisted map has no jumps (it would along one ray with the wrong α)
+  { const ang = encodeBMP(img(PW, PH, (x, y) => { const a = Math.atan2(y - (PH - 1) / 2, x - (PW - 1) / 2); return [128 + 100 * Math.cos(a), 128 + 100 * Math.sin(a), 128]; }));
+    const o = D(run('droste', { mode: 'spiral', scale: 45, turn: 0, cx: 50, cy: 50 }, 1, ang)); let worst = 0;
+    for (let y = 1; y < PH - 1; y++) for (let x = 1; x < PW - 1; x++) { const r = Math.hypot(x - (PW - 1) / 2, y - (PH - 1) / 2); if (r < 8) continue; const i = (y * PW + x) * 4; worst = Math.max(worst, Math.abs(o[i] - o[i + 4]), Math.abs(o[i] - o[i + PW * 4]), Math.abs(o[i + 1] - o[i + 5]), Math.abs(o[i + 1] - o[i + 1 + PW * 4])); }
+    ok(worst < 45, 'Droste spiral has no seam (max neighbour step ' + worst + ')'); }
+  // worst cases at 1200x900
+  const BW = 1200, BH = 900, big = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
+  const benv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0, base: big };
+  const T = (fx, p) => { const t0 = performance.now(); applyStep(big, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, 1), benv); return performance.now() - t0; };
+  const worst = { 'feedback 60 hue': T('vfeedback', { iter: 60, hue: 30, key: 'bright', blend: 'screen', edge: 'mirror' }), 'photocopy 20': T('photocopy', { gens: 20, streaks: 20, toner: 100 }),
+    'film max': T('filmdamage', { scratch: 30, dust: 400, hair: 20, burn: 100, grain: 100, fade: 100 }), 'lens max': T('lensca', { lateral: 100, fringe: 100, distort: 100, vignette: 100 }),
+    'ccd bloom 300': T('ccdsmear', { thresh: 100, bloom: 300 }), 'riso 3 inks': T('riso', { inks: 'cmy', misreg: 40, grain: 100 }), 'droste spiral': T('droste', { mode: 'spiral' }), 'leak 5': T('lightleak', { count: 5, size: 100 }) };
+  for (const [k, ms] of Object.entries(worst)) ok(ms < 5000, k + ' under 5 s (' + ms.toFixed(0) + ' ms)');
+  console.log('physical worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
+}
+
 // --- cache-busting: every relative module import carries ?v=<VERSION> (run tools/set-version.mjs to bump)
 {
   const { readFileSync, readdirSync } = await import('node:fs');
