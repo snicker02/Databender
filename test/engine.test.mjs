@@ -5,6 +5,7 @@ import { EFFECTS, EFFECT_LIST, GROUPS, defaultParams, randomParams, summarize } 
 import { applyStep, replay, runSteps, makeStep, randomSteps, serializeRecipe, parseRecipe, cloneSteps } from '../engine/pipeline.js';
 import { mulberry32 } from '../engine/util.js';
 import { frameSteps, trackValue, trackT, sequence, ease, SEED } from '../engine/anim.js';
+import { pathOrder, fft2, dwt2 } from '../engine/glitch2.js';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL:', m); } };
@@ -690,6 +691,84 @@ for (const d of EFFECT_LIST.filter(e => e.group)) for (const q of d.params) {
   ok(sequence(4, 10, 'once').join() === '0,1,2,3' && sequence(4, 10, 'pingpong').join() === '0,1,2,3,2,1' && sequence(3, 2, 'hold').join() === '0,1,2,2,2', 'sequence modes');
 }
 
+
+// --- Glitch batch 4 (3.9.0): path scramble, raw misread, spectrum, wavelet, NTSC
+{
+  const { readImg } = await import('../engine/art.js');
+  const readImgOf = (b, W = 64, H = 40) => readImg(b, { W, H, off: 54, stride: geom(W).stride });
+  const GW = 64, GH = 40, gimg = img(GW, GH, (x, y) => [(x * 37 + y * 3) & 255, (y * 53 + x) & 255, ((x * 7) ^ (y * 11)) & 255]);
+  const gb = encodeBMP(gimg), genv = { fmt: 'bmp', W: GW, H: GH, off: 54, stride: geom(GW).stride, protect: true, scanStart: 0, base: null };
+  const D = o => decodeBMP(o, GW, GH, {}).data, d0 = D(gb);
+  const run = (fx, p, seed = 1, env = genv, b = gb) => applyStep(b, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, seed), env);
+  const maxDiff = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) if ((i & 3) !== 3) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+  const colours = d => { const a = []; for (let i = 0; i < d.length; i += 4) a.push((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); return a.sort((x, y) => x - y).join(); };
+  for (const fx of ['pathscramble', 'rawmisread', 'fftglitch', 'wavelet', 'ntsc']) {
+    ok(EFFECTS[fx] && EFFECTS[fx].kind === 'pixel', fx + ' registered');
+    ok(eq(run(fx, {}), run(fx, {})) && maxDiff(D(run(fx, {})), d0) > 0, fx + ' deterministic and changes the image');
+  }
+  // paths are permutations; Hilbert steps are always to a 4-neighbour
+  for (const k of ['hilbert', 'morton', 'spiral', 'zigzag', 'snake']) for (const [w, h] of [[37, 23], [16, 16], [1, 9], [9, 1]]) {
+    const o = pathOrder(k, w, h), seen = new Uint8Array(w * h); let okp = o.length === w * h;
+    for (const v of o) { if (v < 0 || v >= w * h || seen[v]) okp = false; seen[v] = 1; }
+    ok(okp, k + ' path is a permutation of ' + w + '×' + h);
+  }
+  { const o = pathOrder('hilbert', 32, 32); let adj = true; for (let i = 1; i < o.length; i++) { const a = o[i - 1], b = o[i]; if (Math.abs(a % 32 - b % 32) + Math.abs(((a / 32) | 0) - ((b / 32) | 0)) !== 1) adj = false; } ok(adj, 'Hilbert steps are 4-neighbours'); }
+  { const o = pathOrder('spiral', 5, 4); ok(o[0] === 0 && o[4] === 4 && o[5] === 9, 'spiral goes round the edge first'); }
+  for (const op of ['shift', 'reverse', 'sort', 'swap']) ok(colours(D(run('pathscramble', { op, runs: 20, len: 10 }))) === colours(d0), 'path ' + op + ' only moves pixels');
+  for (const path of ['hilbert', 'morton', 'spiral', 'zigzag', 'snake']) ok(maxDiff(D(run('pathscramble', { path, runs: 20, len: 10 })), d0) > 0, 'path scramble on ' + path);
+  // raw misread: RGB linear = identity; layouts and widths read the predicted pixel
+  ok(eq(run('rawmisread', { format: 'rgb', layout: 'linear', dw: 0, offset: 0 }), gb), 'RGB, linear, +0, offset 0 is the untouched image');
+  { const o = D(run('rawmisread', { format: 'rgb', dw: 1 })), x = 5, y = 3, k = y * (GW + 1) + x, sx = k % GW, sy = (k / GW) | 0;
+    ok(o[(y * GW + x) * 4] === d0[(sy * GW + sx) * 4] && o[(y * GW + x) * 4 + 2] === d0[(sy * GW + sx) * 4 + 2], 'row width +1 reads one pixel further per row'); }
+  { const o = D(run('rawmisread', { format: 'rgb', layout: 'tiled' })), x = 3, y = 2, k = y * 8 + x;
+    ok(o[(y * GW + x) * 4 + 1] === d0[(((k / GW) | 0) * GW + (k % GW)) * 4 + 1], '8×8 tiles: pixel (3,2) is stored at 2·8+3'); }
+  { const o = D(run('rawmisread', { format: 'gray' })); let g = true; for (let i = 0; i < o.length; i += 4) if (o[i] !== o[i + 1] || o[i + 1] !== o[i + 2]) g = false; ok(g, 'grey 8-bit is grey'); }
+  { const o = D(run('rawmisread', { format: 'rgb', offset: 1 })); ok(o[0] === d0[1] && o[1] === d0[2] && o[2] === d0[4], 'byte offset 1 rotates the channels'); }
+  { const blk = img(GW, GH, () => [255, 255, 255]), o = decodeBMP(run('rawmisread', { format: 'rgb565' }, 1, genv, encodeBMP(blk)), GW, GH, {}).data;
+    ok(o[0] === 255 && o[1] === 255 && o[2] === 255, 'RGB565 of 0xFFFF is white'); }
+  // FFT / spectrum
+  { const P = 64, Q = 32, re = new Float64Array(P * Q).map((_, i) => Math.sin(i * 0.37) * 50 + (i % 7)), im = new Float64Array(P * Q), k0 = re.slice();
+    fft2(re, im, P, Q, false); ok(Math.abs(re[0] - k0.reduce((a, b) => a + b, 0)) < 1e-6, 'FFT DC = sum'); fft2(re, im, P, Q, true);
+    let e = 0; for (let i = 0; i < re.length; i++) e = Math.max(e, Math.abs(re[i] - k0[i]), Math.abs(im[i])); ok(e < 1e-9, 'FFT round trip exact (' + e.toExponential(1) + ')'); }
+  for (const mode of ['phase', 'shift', 'quant']) ok(maxDiff(D(run('fftglitch', { mode, amt: 0 })), d0) <= 1, 'spectrum ' + mode + ' at 0 % = source');
+  { const o = D(run('fftglitch', { mode: 'phase', amt: 60 })); let m0 = 0, m1 = 0; for (let i = 0; i < o.length; i++) if ((i & 3) !== 3) { m0 += d0[i]; m1 += o[i]; }
+    ok(Math.abs(m0 - m1) / (o.length * 0.75) < 3 && maxDiff(o, d0) > 30, 'phase scramble keeps mean brightness (Hermitian, real result)'); }
+  { const same = readImgOf(gb); ok(maxDiff(D(run('fftglitch', { mode: 'phaseb', amt: 100 }, 1, { ...genv, partner: same })), d0) <= 1, 'phase from Image B = A when B is A');
+    const B2 = img(GW, GH, (x, y) => (Math.hypot(x - 32, y - 20) < 12 ? [255, 255, 255] : [0, 0, 0])), bp = readImgOf(encodeBMP(B2));
+    ok(maxDiff(D(run('fftglitch', { mode: 'phaseb', amt: 100 }, 1, { ...genv, partner: bp })), d0) > 40, 'phase from a different B changes A');
+    ok(EFFECTS.fftglitch.usesB({ mode: 'phaseb' }) && !EFFECTS.fftglitch.usesB({ mode: 'phase' }), 'spectrum reads B only in phase-from-B'); }
+  ok(maxDiff(D(run('fftglitch', { mode: 'notch', band: 40, amt: 60 })), d0) > 10, 'notch changes the image');
+  // wavelet
+  for (const kind of ['haar', '53']) for (const lv of [1, 3, 5]) {
+    const P = 64, Q = 32, a = new Float64Array(P * Q).map((_, i) => ((i * 2654435761) >>> 0) % 256), k0 = a.slice();
+    dwt2(a, P, Q, lv, kind, false); dwt2(a, P, Q, lv, kind, true); let e = 0; for (let i = 0; i < a.length; i++) e = Math.max(e, Math.abs(a[i] - k0[i]));
+    ok(e < 1e-9, kind + ' ' + lv + '-level round trip exact');
+  }
+  for (const mode of ['quant', 'drop', 'shift', 'swap', 'noise']) for (const wave of ['haar', '53']) ok(eq(run('wavelet', { mode, wave, amt: 0 }), gb), 'wavelet ' + mode + ' ' + wave + ' at 0 % = source');
+  { const o = D(run('wavelet', { mode: 'drop', amt: 100, levels: 3, wave: 'haar' })); let flat = true;
+    for (let by = 0; by < 4; by++) for (let bx = 0; bx < 7; bx++) { const a = ((by * 8) * GW + bx * 8) * 4; for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const i = ((by * 8 + y) * GW + bx * 8 + x) * 4; if (Math.abs(o[i] - o[a]) > 1) flat = false; } }
+    ok(flat, 'Haar, all details dropped → flat 8×8 blocks (3 levels)'); }
+  ok(maxDiff(D(run('wavelet', { mode: 'swap', amt: 100 })), d0) > 10 && maxDiff(D(run('wavelet', { mode: 'noise', amt: 60 })), d0) > 10, 'swap and bit errors change the image');
+  // NTSC
+  { const grey = encodeBMP(img(GW, GH, () => [120, 120, 120])), o = decodeBMP(run('ntsc', { noise: 0, ghost: 0, res: 64 }, 1, genv, grey), GW, GH, {}).data;
+    ok(maxDiff(o, decodeBMP(grey, GW, GH, {}).data) <= 2, 'flat grey survives NTSC'); }
+  { const col = encodeBMP(img(GW, GH, () => [200, 80, 60])), o = decodeBMP(run('ntsc', { noise: 0, ghost: 0, res: 64, sat: 100 }, 1, genv, col), GW, GH, {}).data, i = (20 * GW + 32) * 4;
+    ok(Math.abs(o[i] - 200) < 12 && Math.abs(o[i + 1] - 80) < 12 && Math.abs(o[i + 2] - 60) < 12, 'flat colour survives NTSC (' + [o[i], o[i + 1], o[i + 2]] + ')');
+    const h = decodeBMP(run('ntsc', { noise: 0, ghost: 0, res: 64, sat: 100, hue: 180 }, 1, genv, col), GW, GH, {}).data;
+    ok(h[i] < h[i + 2], 'hue error 180° inverts the colour'); }
+  { // stripes at the subcarrier frequency: notch decoder → rainbow cross-colour; comb cancels it (rows identical)
+    const st = encodeBMP(img(GW, GH, x => { const v = 128 + 120 * Math.cos(x * Math.PI / 2 * 1.04); return [v, v, v]; }));
+    const spread = f => { const o = decodeBMP(run('ntsc', { filter: f, noise: 0, ghost: 0, res: GW, sat: 100 }, 1, genv, st), GW, GH, {}).data; let m = 0; for (let y = 4; y < GH - 4; y++) for (let x = 8; x < GW - 8; x++) { const i = (y * GW + x) * 4; m = Math.max(m, Math.max(o[i], o[i + 1], o[i + 2]) - Math.min(o[i], o[i + 1], o[i + 2])); } return m; };
+    const sn = spread('notch'), sc = spread('comb'); ok(sn > 100 && sc < 12, 'cross-colour: notch ' + sn + ', comb ' + sc); }
+  // worst cases at 1200x900
+  const BW = 1200, BH = 900, big = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
+  const benv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0, base: big, partner: readImgOf(big, BW, BH) };
+  const T = (fx, p) => { const t0 = performance.now(); applyStep(big, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, 1), benv); return performance.now() - t0; };
+  const worst = { 'path sort': T('pathscramble', { op: 'sort', runs: 80, len: 50 }), 'raw swizzle': T('rawmisread', { layout: 'swizzle', format: 'yuyv' }), 'spectrum phase-B': T('fftglitch', { mode: 'phaseb', amt: 100 }),
+    'wavelet shift 7': T('wavelet', { levels: 7, wave: '53', amt: 100 }), 'ntsc 1600': T('ntsc', { res: 1600, filter: 'comb', noise: 100, ghost: 100, cbw: 40 }) };
+  for (const [k, ms] of Object.entries(worst)) ok(ms < 4000, k + ' under 4 s (' + ms.toFixed(0) + ' ms)');
+  console.log('glitch-4 worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
+}
 
 // --- cache-busting: every relative module import carries ?v=<VERSION> (run tools/set-version.mjs to bump)
 {

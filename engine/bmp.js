@@ -1,5 +1,5 @@
 // 24-bit BMP encoder + tolerant raw decoder with "decode-as" reinterpretation.
-import { clamp, u32, i32 } from './util.js?v=3.8.1';
+import { clamp, u32, i32 } from './util.js?v=3.9.0';
 
 export const BMP_HEADER = 54;
 
