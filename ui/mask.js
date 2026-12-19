@@ -1,7 +1,7 @@
 // Mask panel + brush painting + eyedropper + rubylith overlay.
 // The host owns the mask specs (new-step mask or the edited step's mask); this module edits copies.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { emptyMask, cloneMask, maskActive, keyActive, KEY_DEFAULT } from '../engine/mask.js?v=3.8.1';
+import { emptyMask, cloneMask, maskActive, keyActive, KEY_DEFAULT } from '../engine/mask.js?v=3.9.0';
 
 /**
  * host: {

@@ -1,7 +1,7 @@
 // Effect stack list (render only; all mutations go through handlers).
-import { EFFECTS, summarize } from '../engine/effects.js?v=3.8.1';
-import { stepActive } from '../engine/pipeline.js?v=3.8.1';
-import { maskActive } from '../engine/mask.js?v=3.8.1';
+import { EFFECTS, summarize } from '../engine/effects.js?v=3.9.0';
+import { stepActive } from '../engine/pipeline.js?v=3.9.0';
+import { maskActive } from '../engine/mask.js?v=3.9.0';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
