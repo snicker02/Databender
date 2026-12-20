@@ -13,14 +13,14 @@ if (!window.SnickerKit) {
     const t = sum ? [...sum.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').trim() : '';
     return t || 'Section';
   };
-  const ICONS = { Stack: 'layers', Mask: 'brush', 'Image B': 'swap', Animate: 'anim', Container: 'render', Seed: 'random', Combine: 'layers', Sensor: 'camera', Analog: 'strip', Feedback: 'lens' };
+  const ICONS = { Stack: 'layers', Mask: 'brush', 'Image B': 'swap', Animate: 'anim', Container: 'render', Seed: 'random', Combine: 'layers', Sensor: 'camera', Analog: 'strip', Feedback: 'lens', Screen: 'full' };
   const sections = [...document.querySelectorAll('#rack > details.mod, #fxRack > details.mod')].map((d, i) => {
     const t = nameOf(d);
     return { id: d.id || 'm' + i, title: t === 'Image B' ? t : t.charAt(0) + t.slice(1).toLowerCase(), icon: ICONS[t] || (i > 2 ? 'warp' : 'dot'), el: d };
   });
   const D = window.databender;
   const kit = window.SnickerKit.create({
-    app: 'Databender', version: '3.10.0',
+    app: 'Databender', version: '3.11.0',
     viewer: document.querySelector('.leftcol'),
     sections,
     presets: false,

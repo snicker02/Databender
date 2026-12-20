@@ -4,7 +4,7 @@
 //   Feedback — video feedback loops, Droste recursion (straight or Escher spiral)
 // All are pixel kernels on display-order RGB via art(); pure and Node-testable.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { art, lumAt, mir, boxBlur } from './art.js?v=3.10.0';
+import { art, lumAt, mir, boxBlur } from './art.js?v=3.11.0';
 
 const pct = v => v + '%';
 const px = v => v + ' px';
@@ -13,7 +13,7 @@ const hex = h => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), pars
 const gauss = r => (r() + r() + r() - 1.5) * 2;   // ~N(0, 1), cheap and seedable
 
 /** Bilinear sample into d[o..o+2]; edge: 'black' | 'mirror' | 'wrap' (anything else clamps). Allocation-free. */
-function sample(s, W, H, x, y, edge, d, o) {
+export function sample(s, W, H, x, y, edge, d, o) {
   if (edge === 'black' && (x < -0.5 || y < -0.5 || x > W - 0.5 || y > H - 0.5)) { d[o] = d[o + 1] = d[o + 2] = 0; return; }
   const fx = Math.floor(x), fy = Math.floor(y), tx = x - fx, ty = y - fy;
   let x0, x1, y0, y1;
@@ -26,7 +26,7 @@ function sample(s, W, H, x, y, edge, d, o) {
   d[o + 2] = (s[a + 2] * u + s[b + 2] * tx) * v + (s[c + 2] * u + s[e + 2] * tx) * ty;
 }
 /** The standard luminance-preserving hue-rotate matrix (as CSS / SVG feColorMatrix). */
-function hueMatrix(degs) {
+export function hueMatrix(degs) {
   const a = degs * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   return [0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928,
     0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.140, 0.072 - c * 0.072 - s * 0.283,
