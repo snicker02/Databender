@@ -55,6 +55,7 @@ for (const def of EFFECT_LIST) {
   for (const q of def.params) if (q.t === 'range') ok(rp[q.k] >= q.min && rp[q.k] <= q.max, def.id + '.' + q.k + ' random in range');
 }
 ok(EFFECT_LIST.filter(d => d.group).every(d => GROUPS.some(g => g[0] === d.group)), 'all groups exist');
+{ const seen = new Map(); for (const d of EFFECT_LIST) seen.set(d.id, (seen.get(d.id) || 0) + 1); const dup = [...seen].filter(([, n]) => n > 1).map(([k]) => k); ok(!dup.length, 'effect ids are unique' + (dup.length ? ': ' + dup.join(', ') : '')); }
 ok(EFFECT_LIST.length >= 40, 'effect count ' + EFFECT_LIST.length);
 
 // --- Different seeds → different results (repeat-apply bug fix)
@@ -836,6 +837,72 @@ const mirIdx = (v, n) => { const per = 2 * n - 2; let k = Math.round(v) % per; i
     'ccd bloom 300': T('ccdsmear', { thresh: 100, bloom: 300 }), 'riso 3 inks': T('riso', { inks: 'cmy', misreg: 40, grain: 100 }), 'droste spiral': T('droste', { mode: 'spiral' }), 'leak 5': T('lightleak', { count: 5, size: 100 }) };
   for (const [k, ms] of Object.entries(worst)) ok(ms < 5000, k + ' under 5 s (' + ms.toFixed(0) + ' ms)');
   console.log('physical worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
+}
+
+// --- Screen group (3.11.0)
+{
+  const { readImg } = await import('../engine/art.js');
+  const readImgOf = (b, W, H) => readImg(b, { W, H, off: 54, stride: geom(W).stride });
+  const SW = 90, SH = 60, simg = img(SW, SH, (x, y) => [(x * 29 + y * 5) & 255, (y * 41 + x * 3) & 255, ((x * 9) ^ (y * 13)) & 255]);
+  const sb = encodeBMP(simg), senv = { fmt: 'bmp', W: SW, H: SH, off: 54, stride: geom(SW).stride, protect: true, scanStart: 0, base: null };
+  const D = o => decodeBMP(o, SW, SH, {}).data, d0 = D(sb), flat = c => encodeBMP(img(SW, SH, () => c));
+  const run = (fx, p, seed = 1, b = sb, env = senv) => applyStep(b, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, seed), env);
+  const maxDiff = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) if ((i & 3) !== 3) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+  const list = ['crtdisplay', 'crtconv', 'screenphoto', 'lcdsub', 'panelfaults', 'screencrack', 'backlight', 'burnin'];
+  ok(GROUPS.some(g => g[0] === 'screen'), 'screen group registered');
+  for (const fx of list) { ok(EFFECTS[fx] && EFFECTS[fx].group === 'screen', fx + ' in screen'); const a = run(fx, {}); ok(eq(a, run(fx, {})) && a.length === sb.length && maxDiff(D(a), d0) > 0, fx + ' deterministic, length kept, changes the image'); }
+  const neutral = { crtdisplay: { curve: 0, scan: 0, mask: 'none', glow: 0, corner: 0, vignette: 0 }, crtconv: { conv: 0, shift: 0, purity: 0, wobble: 0, magnet: 0 },
+    panelfaults: { dead: 0, stuck: 0, clusters: 0, lines: 0, bands: 0, tears: 0 }, backlight: { bleed: 0, glow: 0, mura: 0, tn: 0, dim: 0 }, burnin: { amt: 0 } };
+  for (const [fx, p] of Object.entries(neutral)) ok(maxDiff(D(run(fx, p)), d0) <= 1, fx + ' neutral settings = source');
+  // CRT
+  { const o = D(run('crtdisplay', { curve: 60, corner: 60 })); ok(!o[0] && !o[1] && !o[2], 'curved CRT: corner is bezel black');
+    const w = D(run('crtdisplay', { curve: 0, corner: 0, scan: 0, glow: 0, vignette: 0, mask: 'grille', maskS: 100, pitch: 1 }, 1, flat([200, 200, 200])));
+    ok(w[0] > w[1] && w[(1) * 4 + 1] > w[(1) * 4] && w[2 * 4 + 2] > w[2 * 4], 'aperture grille: columns go R, G, B');
+    const sc = D(run('crtdisplay', { curve: 0, corner: 0, scan: 100, glow: 0, vignette: 0, mask: 'none', lh: 6 }, 1, flat([120, 120, 120])));
+    ok(sc[(0 * SW + 40) * 4] > sc[(3 * SW + 40) * 4] + 30, 'scanlines: dark between beam lines'); }
+  // convergence: R/B shift moves red and blue, not green
+  { const o = D(run('crtconv', { conv: 0, shift: 3, purity: 0, wobble: 0, magnet: 0 })), x = 40, y = 30, i = (y * SW + x) * 4;
+    ok(o[i] === d0[(y * SW + x - 3) * 4] && o[i + 2] === d0[(y * SW + x + 3) * 4 + 2] && o[i + 1] === d0[i + 1], 'R/B shift: red from the left, blue from the right, green in place'); }
+  // screen photo: flat colour stays flat without moiré; with full moiré a white screen shows coloured subpixels
+  { const o = D(run('screenphoto', { moire: 0, angle: 0, keystone: 0, blur: 0, glare: 0, band: 0 }, 1, flat([90, 140, 200]))), i = (30 * SW + 40) * 4;
+    ok(Math.abs(o[i] - 90) <= 2 && Math.abs(o[i + 1] - 140) <= 2 && Math.abs(o[i + 2] - 200) <= 2, 'screen photo, no moiré: colour kept');
+    const m = D(run('screenphoto', { moire: 100, angle: 3, keystone: 0, blur: 0, glare: 0, band: 0 }, 1, flat([200, 200, 200]))); let tinted = 0;
+    for (let y = 10; y < 50; y++) for (let x = 10; x < 80; x++) { const j = (y * SW + x) * 4; if (Math.max(m[j], m[j + 1], m[j + 2]) - Math.min(m[j], m[j + 1], m[j + 2]) > 60) tinted++; }
+    ok(tinted > 400, 'moiré: grey screen breaks into coloured beats (' + tinted + ' px)'); }
+  // LCD subpixels: on white, every pixel is one primary or black
+  for (const layout of ['rgb', 'bgr', 'pentile', 'delta']) {
+    const o = D(run('lcdsub', { layout, glow: 0, size: 9 }, 1, flat([255, 255, 255]))); let pure = true, lit = 0;
+    for (let i = 0; i < o.length; i += 4) { const n = (o[i] > 0) + (o[i + 1] > 0) + (o[i + 2] > 0); if (n > 1) pure = false; if (n) lit++; }
+    ok(pure && lit > o.length / 4 * 0.3, 'LCD ' + layout + ': single-primary subpixels');
+  }
+  { const o = D(run('lcdsub', { layout: 'bgr', glow: 0, gap: 0, size: 9 }, 1, flat([255, 255, 255]))); ok(o[(4 * SW + 1) * 4 + 2] > 0 && o[(4 * SW + 1) * 4] === 0, 'BGR: blue comes first'); }
+  // panel faults
+  { const o = D(run('panelfaults', { size: 1, dead: 60, stuck: 0, clusters: 0, lines: 0, bands: 0, tears: 0 }, 1, flat([128, 128, 128]))); let k = 0; for (let i = 0; i < o.length; i += 4) if (!o[i] && !o[i + 1] && !o[i + 2]) k++; ok(k >= 50 && k <= 60, 'dead pixels: ' + k + ' of 60 (some may coincide)'); }
+  { const o = D(run('panelfaults', { size: 1, dead: 0, stuck: 0, clusters: 0, lines: 6, bands: 0, tears: 0, dir: 'v' }, 2, flat([128, 128, 128]))); let col = 0;
+    for (let x = 0; x < SW; x++) { const c0 = o[x * 4]; let same = c0 !== 128; for (let y = 0; y < SH && same; y++) if (o[(y * SW + x) * 4] !== c0) same = false; if (same) col++; }
+    ok(col >= 1, 'column line faults run top to bottom (' + col + ')'); }
+  // cracked screen: driver lines are full height; bleed darkens the impact
+  { const o = D(run('screencrack', { lines: 0, bleed: 100, shift: 0, rainbow: 0, impacts: 1, ix: 50, iy: 50 }, 1, flat([200, 200, 200]))), i = (30 * SW + 45) * 4;
+    let dark = 0, n = 0; for (let y = 22; y < 38; y++) for (let x = 37; x < 53; x++) { const r = Math.hypot(x - 44.5, y - 29.5); if (r < 3 || r > 7) continue; n++; if (o[(y * SW + x) * 4] < 80) dark++; } ok(dark / n > 0.5, 'ink bleed blackens around the impact (' + dark + '/' + n + ')'); }
+  // backlight: bleed only ever adds light, strongest where the image is dark
+  { const o = D(run('backlight', { bleed: 100, glow: 0, mura: 0, tn: 0, dim: 0 }, 1, flat([10, 10, 10]))); let up = true, gain = 0; for (let i = 0; i < o.length; i++) if ((i & 3) !== 3) { if (o[i] < 10) up = false; gain = Math.max(gain, o[i] - 10); } ok(up && gain > 20, 'edge bleed lightens a dark screen'); }
+  { const o = D(run('backlight', { bleed: 0, glow: 0, mura: 0, tn: 100, dim: 0 }, 1, flat([200, 200, 200]))); ok(o[((SH - 1) * SW + 40) * 4] < 140 && o[(0 * SW + 40) * 4] >= 200, 'TN from below: bottom darkens/inverts, top washes out'); }
+  // burn-in
+  { const o = D(run('burnin', { source: 'ui', amt: 100, tint: 'oled' }, 1, flat([200, 200, 200]))), top = 4 * 40, mid = (30 * SW + 40) * 4;
+    ok(o[top + 2] < o[top] && o[top] < 200 && o[mid] === 200, 'OLED burn-in: status bar ghost wears blue first, middle untouched');
+    const B = readImgOf(encodeBMP(img(SW, SH, (x, y) => (x < 45 ? [255, 255, 255] : [0, 0, 0]))), SW, SH);
+    const ob = D(run('burnin', { source: 'b', amt: 100, tint: 'grey', dx: 0, dy: 0 }, 1, flat([200, 200, 200]), { ...senv, partner: B }));
+    ok(ob[(30 * SW + 10) * 4] < 150 && ob[(30 * SW + 80) * 4] === 200, 'burn-in from Image B: ghost where B was bright');
+    ok(EFFECTS.burnin.usesB({ source: 'b' }) && !EFFECTS.burnin.usesB({ source: 'ui' }), 'burn-in reads B only when asked'); }
+  // worst cases at 1200x900
+  const BW = 1200, BH = 900, big = encodeBMP(img(BW, BH, (x, y) => [(x * 3) & 255, (y * 5) & 255, (x ^ y) & 255]));
+  const benv = { fmt: 'bmp', W: BW, H: BH, off: 54, stride: geom(BW).stride, protect: true, scanStart: 0, base: big };
+  const T = (fx, p) => { const t0 = performance.now(); applyStep(big, makeStep(fx, { ...defaultParams(EFFECTS[fx]), ...p }, 1), benv); return performance.now() - t0; };
+  const worst = { 'crt all': T('crtdisplay', { glow: 100, curve: 100, mask: 'slot', maskS: 100 }), 'convergence magnet': T('crtconv', { magnet: 100, purity: 100, wobble: 100, conv: 30 }), 'screen photo': T('screenphoto', { blur: 100, glare: 100, band: 100, keystone: 100 }),
+    'lcd glow': T('lcdsub', { size: 3, glow: 100 }), 'panel max': T('panelfaults', { dead: 500, stuck: 500, clusters: 20, lines: 30, bands: 8, tears: 12, dir: 'both' }),
+    'crack max': T('screencrack', { impacts: 6, cracks: 40, branch: 100, bleed: 100, lines: 20 }), 'backlight max': T('backlight', { bleed: 100, glow: 100, mura: 100, tn: 100, dim: 100, zone: 'patch' }), 'burn-in': T('burnin', { source: 'self' }) };
+  for (const [k, ms] of Object.entries(worst)) ok(ms < 4000, k + ' under 4 s (' + ms.toFixed(0) + ' ms)');
+  console.log('screen worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
 }
 
 // --- cache-busting: every relative module import carries ?v=<VERSION> (run tools/set-version.mjs to bump)

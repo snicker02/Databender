@@ -11,14 +11,15 @@
 //
 // kind: 'stream' works on any container; 'pixel' needs BMP pixel alignment.
 // len:  true if the effect can change file length (selection then uses a row band).
-import { clamp, keyToBytes, parseHex, lum } from './util.js?v=3.10.0';
-import { AUDIO_EFFECTS } from './audio.js?v=3.10.0';
-import { ART_EFFECTS } from './art.js?v=3.10.0';
-import { GLITCH_EFFECTS } from './glitch.js?v=3.10.0';
-import { MORE_EFFECTS } from './glitch2.js?v=3.10.0';
-import { PHYSICAL_EFFECTS } from './physical.js?v=3.10.0';
-import { MOSH_EFFECTS } from './mosh.js?v=3.10.0';
-import { COMBINE_EFFECTS } from './combine.js?v=3.10.0';
+import { clamp, keyToBytes, parseHex, lum } from './util.js?v=3.11.0';
+import { AUDIO_EFFECTS } from './audio.js?v=3.11.0';
+import { ART_EFFECTS } from './art.js?v=3.11.0';
+import { GLITCH_EFFECTS } from './glitch.js?v=3.11.0';
+import { MORE_EFFECTS } from './glitch2.js?v=3.11.0';
+import { PHYSICAL_EFFECTS } from './physical.js?v=3.11.0';
+import { SCREEN_EFFECTS } from './screen.js?v=3.11.0';
+import { MOSH_EFFECTS } from './mosh.js?v=3.11.0';
+import { COMBINE_EFFECTS } from './combine.js?v=3.11.0';
 
 export const GROUPS = [
   ['bytes', 'Bytes', 'noise · bit ops · math'],
@@ -32,6 +33,7 @@ export const GROUPS = [
   ['sensor', 'Sensor', 'rolling shutter · ccd smear · noise · lens'],
   ['analog', 'Analog', 'film · light leak · photocopy · riso · fax'],
   ['feedback', 'Feedback', 'video feedback · droste'],
+  ['screen', 'Screen', 'crt · lcd · cracks · moiré · burn-in'],
   ['artcolour', 'Art · colour', 'gradient map · duotone · curves'],
   ['artform', 'Art · form', 'kaleido · halftone · shatter'],
   ['find', 'Find / replace', 'byte patterns'],
@@ -320,6 +322,7 @@ const LIST = [
   ...GLITCH_EFFECTS,
   ...MORE_EFFECTS,
   ...PHYSICAL_EFFECTS,
+  ...SCREEN_EFFECTS,
   ...MOSH_EFFECTS,
   ...COMBINE_EFFECTS,
   ...AUDIO_EFFECTS,

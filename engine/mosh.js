@@ -9,7 +9,7 @@
 //  - Quadtree mosh: variable block sizes like H.264/HEVC partitions — flat areas move as big tiles
 //  - Field mosh: the two interlaced fields moshed separately, tearing into combing
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { art, lumAt, mir, copyPx, boxBlur, readImg } from './art.js?v=3.10.0';
+import { art, lumAt, mir, copyPx, boxBlur, readImg } from './art.js?v=3.11.0';
 
 const pct = v => v + '%';
 const px = v => v + ' px';
