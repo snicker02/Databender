@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>DATABENDER — raw byte image corruption</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230d0f13'/%3E%3Crect x='2' y='4' width='12' height='3' fill='%23ff2b4e'/%3E%3Crect x='4' y='9' width='10' height='3' fill='%2312e0ff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://snicker02.github.io/snicker-kit.css">
-<script src="https://snicker02.github.io/snicker-kit.js"></script>
-<link rel="stylesheet" href="styles.css?v=3.11.0">
+<link rel="stylesheet" href="kit/snicker-kit.css?v=3.12.0">
+<script src="kit/snicker-kit.js?v=3.12.0"></script>
+<link rel="stylesheet" href="styles.css?v=3.12.0">
+<link rel="stylesheet" href="css/simple.css?v=3.12.0">
   <meta name="application-name" content="Databender">
 <script src="snicker-ui.js?v=1.0.1"></script>
 <!-- GoatCounter analytics (privacy-friendly, no cookies) -->
@@ -22,7 +23,7 @@
 </header>
 
 <div class="layout">
-  <div class="leftcol">
+  <div class="stage" id="stage"><div class="leftcol">
     <div class="scope" id="scope">
       <div class="ticks"><span class="tl"></span><span class="tr"></span><span class="bl"></span><span class="br"></span></div>
       <div class="empty" id="empty">
@@ -98,7 +99,7 @@
       </div>
       <div class="hexscroll" id="hexscroll"><div class="hexinner" id="hexinner"></div></div>
     </div>
-  </div>
+  </div></div>
 
   <div class="rack" id="rack">
     <details class="mod" open id="stackMod">
@@ -112,6 +113,10 @@
         <div class="row">
           <button id="stReseed" class="grow" title="New seeds for every step">↻ Reseed all</button>
           <button id="stClear" class="grow">Clear stack</button>
+        </div>
+        <div class="row">
+          <button type="button" id="stLooks" class="grow" title="Every look as a picture">Looks…</button>
+          <button type="button" id="stGrid" class="grow" title="Changed copies of this stack to pick from">Mutation grid…</button>
         </div>
         <label class="chk"><input type="checkbox" id="keepStack" checked> keep stack when loading a new image</label>
       </div>
@@ -266,7 +271,7 @@
 <div class="toast" id="toast"></div>
 <script src="https://snicker02.github.io/shared/bridge.js"></script>
 <script src="https://snicker02.github.io/shared/gradients.js"></script>
-<script type="module" src="main.js?v=3.11.0"></script>
-<script type="module" src="ui/kit-glue.js?v=3.11.0"></script>
+<script type="module" src="main.js?v=3.12.0"></script>
+<script type="module" src="ui/kit-glue.js?v=3.12.0"></script>
 </body>
 </html>

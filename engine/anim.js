@@ -1,6 +1,6 @@
 // Animation tracks: each track sweeps one setting (or the seed) of one stack step over a frame range.
 // Pure, Node-testable. MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { mixSeed } from './util.js?v=3.11.0';
+import { mixSeed } from './util.js?v=3.12.0';
 
 export const EASES = [['linear', 'Linear'], ['smooth', 'Ease in-out'], ['in', 'Ease in'], ['out', 'Ease out']];
 export const SEED = '@seed';

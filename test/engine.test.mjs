@@ -905,6 +905,33 @@ const mirIdx = (v, n) => { const per = 2 * n - 2; let k = Math.round(v) % per; i
   console.log('screen worst-case ms @1200x900:', Object.entries(worst).map(([k, v]) => k + ' ' + v.toFixed(0)).join(', '));
 }
 
+// --- looks, Evolve and Surprise me: known effects, settings in range and on their step, and a picture for each look
+{
+  const { existsSync, readFileSync } = await import('node:fs');
+  const ver = readFileSync(new URL('../main.js', import.meta.url), 'utf8').match(/VERSION = '([^']+)'/)[1], at = f => import(`../engine/${f}.js?v=${ver}`);
+  const { LOOKS, PLAIN, lookNames, lookSteps } = await at('looks'), { PARTS, evolveSteps, surpriseSteps } = await at('evolve'), FX = (await at('effects')).EFFECTS, { samplePicture } = await at('sample');
+  const inRange = steps => steps.every(s => FX[s.fx] && FX[s.fx].params.every(q => q.t === 'range' ? s.p[q.k] >= q.min - 1e-6 && s.p[q.k] <= q.max + 1e-6 && Math.abs((s.p[q.k] - q.min) / (q.step || 1) - Math.round((s.p[q.k] - q.min) / (q.step || 1))) < 1e-3 : !q.opts || q.opts.some(o => o[0] === s.p[q.k])));
+  const usesB = s => ['partner', 'colour', 'source'].some(k => s.p[k] === 'b') || s.p.mode === 'phaseb';
+  const names = lookNames(); ok(new Set(names).size === names.length && names[0] === PLAIN && lookSteps(PLAIN, 900, 600).length === 0, 'look names are unique and the first is the plain photo');
+  for (const g of Object.values(LOOKS)) for (const [n, steps] of Object.entries(g)) {
+    ok(existsSync(new URL('../thumbs/' + n.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.jpg', import.meta.url)), 'picture for ' + n);
+    ok(steps.every(([fx, p, px]) => FX[fx] && Object.keys({ ...p, ...px }).every(k => FX[fx].params.some(q => q.k === k))), n + ': known effects and settings');
+    for (const [w, h] of [[320, 240], [1000, 667], [900, 1200]]) ok(inRange(lookSteps(n, w, h)), n + ' in range at ' + w + '×' + h);
+    ok(JSON.stringify(lookSteps(n, 800, 600)) === JSON.stringify(lookSteps(n, 800, 600)), n + ' always comes out the same');
+  }
+  ok(Object.values(PARTS).flat().every(id => FX[id]), 'Surprise me draws from effects that exist');
+  let bad = 0, same = 0, long = 0, moved = 0, b = 0;
+  for (let i = 0; i < 4000; i++) {
+    const p = i % 3 ? lookSteps(names[1 + i % (names.length - 1)], 1000, 667) : surpriseSteps(), was = JSON.stringify(p), e = evolveSteps(p, i / 4000);
+    if (!inRange(e) || !inRange(p)) bad++; if (JSON.stringify(p) !== was) moved++; if (JSON.stringify(e) === was) same++; if (!e.length || e.length > 5) long++; if (e.some(usesB)) b++;
+  }
+  ok(!bad && !moved && !long && !b, `evolved stacks: ${bad} out of range, ${moved} changed the original, ${long} empty or too long, ${b} need Image B`); ok(same < 400, 'evolve nearly always changes something');
+  ok([...Array(300)].every(() => [...surpriseSteps('jpeg'), ...evolveSteps(surpriseSteps('jpeg'), 1, 'jpeg')].every(s => FX[s.fx].kind === 'stream')), 'only byte effects on a JPEG scan');
+  const masked = lookSteps('Datamosh', 800, 600); masked[0].sel = { x0: 0, y0: 0, x1: 0.5, y1: 1 }; masked.push({ ...masked[0], fx: 'poke', p: { offset: 60, value: 9 } });
+  ok([...Array(300)].every(() => { const e = evolveSteps(masked, 1); return e.some(s => s.fx === 'poke' && s.p.offset === 60) && e.some(s => s.sel && s.sel.x1 === 0.5); }), 'selections and hand-edited bytes are kept');
+  const pic = samplePicture(120, 80); ok(pic.data.length === 120 * 80 * 4, 'built-in picture');
+}
+
 // --- cache-busting: every relative module import carries ?v=<VERSION> (run tools/set-version.mjs to bump)
 {
   const { readFileSync, readdirSync } = await import('node:fs');
@@ -912,10 +939,10 @@ const mirIdx = (v, n) => { const per = 2 * n - 2; let k = Math.round(v) % per; i
   const ver = read('main.js').match(/export const VERSION = '([^']+)'/)[1];
   const files = ['main.js', ...['engine', 'ui'].flatMap(d => readdirSync(new URL(d + '/', here)).filter(f => f.endsWith('.js')).map(f => d + '/' + f))];
   const bad = [];
-  for (const f of files) for (const m of read(f).matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) if (!m[1].endsWith('.js?v=' + ver)) bad.push(f + ' → ' + m[1]);
+  for (const f of files) for (const m of read(f).matchAll(/(?:from|import|new URL)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) if (!m[1].endsWith('.js?v=' + ver)) bad.push(f + ' → ' + m[1]);
   ok(bad.length === 0, 'every module import is stamped ?v=' + ver + (bad.length ? ': ' + bad.slice(0, 3).join(', ') : ''));
   const html = read('index.html');
-  ok(['styles.css', 'main.js', 'ui/kit-glue.js'].every(f => html.includes(f + '?v=' + ver)), 'index.html loads styles, main and kit-glue at ?v=' + ver);
+  ok(['styles.css', 'css/simple.css', 'kit/snicker-kit.css', 'kit/snicker-kit.js', 'main.js', 'ui/kit-glue.js'].every(f => html.includes(f + '?v=' + ver)), 'index.html loads styles, main and kit-glue at ?v=' + ver);
   ok(read('ui/kit-glue.js').includes("version: '" + ver + "'"), 'kit header version = ' + ver);
 }
 

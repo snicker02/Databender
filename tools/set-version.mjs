@@ -15,10 +15,10 @@ let changed = 0;
 changed += edit('main.js', s => s.replace(/export const VERSION = '[^']*'/, `export const VERSION = '${v}'`));
 changed += edit('ui/kit-glue.js', s => s.replace(/version: '\d+\.\d+\.\d+'/, `version: '${v}'`));
 // only the app's own files: shared files (snicker-ui.js) carry their own version
-changed += edit('index.html', s => s.replace(/((?:styles\.css|main\.js|ui\/kit-glue\.js)\?v=)\d+\.\d+\.\d+/g, `$1${v}`));
+changed += edit('index.html', s => s.replace(/((?:styles\.css|css\/simple\.css|kit\/snicker-kit\.(?:css|js)|main\.js|ui\/kit-glue\.js)\?v=)\d+\.\d+\.\d+/g, `$1${v}`));
 
 // every static `from './x.js'` / `import('./x.js')` in the app's own modules
-const IMPORT = /((?:from|import)\s*\(?\s*['"])(\.{1,2}\/[^'"?]+\.js)(?:\?v=[^'"]*)?(['"])/g;
+const IMPORT = /((?:from|import|new URL)\s*\(?\s*['"])(\.{1,2}\/[^'"?]+\.js)(?:\?v=[^'"]*)?(['"])/g;
 const walk = d => readdirSync(join(root, d)).flatMap(f => {
   const rel = d ? d + '/' + f : f;
   if (statSync(join(root, rel)).isDirectory()) return ['engine', 'ui', 'shared'].includes(rel) ? walk(rel) : [];

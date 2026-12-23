@@ -11,15 +11,15 @@
 //
 // kind: 'stream' works on any container; 'pixel' needs BMP pixel alignment.
 // len:  true if the effect can change file length (selection then uses a row band).
-import { clamp, keyToBytes, parseHex, lum } from './util.js?v=3.11.0';
-import { AUDIO_EFFECTS } from './audio.js?v=3.11.0';
-import { ART_EFFECTS } from './art.js?v=3.11.0';
-import { GLITCH_EFFECTS } from './glitch.js?v=3.11.0';
-import { MORE_EFFECTS } from './glitch2.js?v=3.11.0';
-import { PHYSICAL_EFFECTS } from './physical.js?v=3.11.0';
-import { SCREEN_EFFECTS } from './screen.js?v=3.11.0';
-import { MOSH_EFFECTS } from './mosh.js?v=3.11.0';
-import { COMBINE_EFFECTS } from './combine.js?v=3.11.0';
+import { clamp, keyToBytes, parseHex, lum } from './util.js?v=3.12.0';
+import { AUDIO_EFFECTS } from './audio.js?v=3.12.0';
+import { ART_EFFECTS } from './art.js?v=3.12.0';
+import { GLITCH_EFFECTS } from './glitch.js?v=3.12.0';
+import { MORE_EFFECTS } from './glitch2.js?v=3.12.0';
+import { PHYSICAL_EFFECTS } from './physical.js?v=3.12.0';
+import { SCREEN_EFFECTS } from './screen.js?v=3.12.0';
+import { MOSH_EFFECTS } from './mosh.js?v=3.12.0';
+import { COMBINE_EFFECTS } from './combine.js?v=3.12.0';
 
 export const GROUPS = [
   ['bytes', 'Bytes', 'noise · bit ops · math'],

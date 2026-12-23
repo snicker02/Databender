@@ -43,7 +43,7 @@ with sync_playwright() as p:
         if SITE:
             pg.route('https://snicker02.github.io/**', site)
             pg.route('**/gc.zgo.at/**', lambda r: r.fulfill(body='', content_type='application/javascript'))
-        pg.goto(URL); pg.wait_for_load_state('networkidle')
+        pg.goto(URL); pg.wait_for_load_state('networkidle'); pg.evaluate("__kit.setLevel('full')")
         tag = f'{vp["width"]}x{vp["height"]}'
         if not touch:
             secs = pg.evaluate("[...document.querySelectorAll('.sk-pal')].map(p=>p.dataset.sec)")

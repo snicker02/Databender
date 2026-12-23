@@ -1,24 +1,26 @@
 // DATABENDER v2 — app wiring. Engine lives in ./engine, UI pieces in ./ui.
-import { encodeBMP, decodeBMP, bmpInfo, isBMP, geom, BMP_HEADER } from './engine/bmp.js?v=3.11.0';
-import { isJPEG, jpegLayout, sanitizeJPEG } from './engine/jpeg.js?v=3.11.0';
-import { EFFECTS, randomParams } from './engine/effects.js?v=3.11.0';
-import { replay, runSteps, makeStep, cloneSteps, randomSteps, serializeRecipe, parseRecipe, regionOf, stepActive } from './engine/pipeline.js?v=3.11.0';
-import { mulberry32, mixSeed } from './engine/util.js?v=3.11.0';
-import { buildRack } from './ui/panel.js?v=3.11.0';
-import { createStack } from './ui/stack.js?v=3.11.0';
-import { createHex } from './ui/hex.js?v=3.11.0';
-import { createTerrain } from './ui/terrain.js?v=3.11.0';
-import { createSelection } from './ui/selection.js?v=3.11.0';
-import { createVariations } from './ui/variations.js?v=3.11.0';
-import { createMaskUI } from './ui/mask.js?v=3.11.0';
-import { emptyMask, cloneMask, maskActive, buildMask } from './engine/mask.js?v=3.11.0';
-import { fitPartner } from './engine/combine.js?v=3.11.0';
-import { createImageB } from './ui/imageb.js?v=3.11.0';
-import { createAnimate } from './ui/animate.js?v=3.11.0';
-import { recordVideo, recordGIF, QUALITY } from './ui/record.js?v=3.11.0';
-import { frameSteps } from './engine/anim.js?v=3.11.0';
+import { encodeBMP, decodeBMP, bmpInfo, isBMP, geom, BMP_HEADER } from './engine/bmp.js?v=3.12.0';
+import { isJPEG, jpegLayout, sanitizeJPEG } from './engine/jpeg.js?v=3.12.0';
+import { EFFECTS, randomParams } from './engine/effects.js?v=3.12.0';
+import { replay, runSteps, makeStep, cloneSteps, randomSteps, serializeRecipe, parseRecipe, regionOf, stepActive } from './engine/pipeline.js?v=3.12.0';
+import { mulberry32, mixSeed } from './engine/util.js?v=3.12.0';
+import { buildRack } from './ui/panel.js?v=3.12.0';
+import { createStack } from './ui/stack.js?v=3.12.0';
+import { createHex } from './ui/hex.js?v=3.12.0';
+import { createTerrain } from './ui/terrain.js?v=3.12.0';
+import { createSelection } from './ui/selection.js?v=3.12.0';
+import { createVariations } from './ui/variations.js?v=3.12.0';
+import { createMaskUI } from './ui/mask.js?v=3.12.0';
+import { emptyMask, cloneMask, maskActive, buildMask } from './engine/mask.js?v=3.12.0';
+import { fitPartner } from './engine/combine.js?v=3.12.0';
+import { createImageB } from './ui/imageb.js?v=3.12.0';
+import { createAnimate } from './ui/animate.js?v=3.12.0';
+import { recordVideo, recordGIF, QUALITY } from './ui/record.js?v=3.12.0';
+import { frameSteps } from './engine/anim.js?v=3.12.0';
+import { samplePicture } from './engine/sample.js?v=3.12.0';
+import { OnPicture } from './ui/onpicture.js?v=3.12.0';
 
-export const VERSION = '3.11.0';
+export const VERSION = '3.12.0';
 const MAXDIM = 1200, UNDO_CAP = 100;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -91,6 +93,7 @@ async function renderMain() {
   $('decfail').hidden = S.frameOk;
   if (res) drawInto(cv, res);
   terrain.markDirty();
+  pic.fit();
   selection.place();
   maskUI.redraw();
   $('mDim').textContent = cv.width + '×' + cv.height;
@@ -336,6 +339,30 @@ function randomCorrupt() {
   addSteps(randomSteps(r, n, S.fmt, mixSeed(S.seed, k * 7919 + 13), S.sel, S.mask), 'corrupted · seed ' + S.seed + ' #' + k + ' · +' + n + ' steps');
 }
 
+// ---------- the controls on the picture (ui/onpicture.js) ----------
+const shows = id => !window.__kit || window.__kit.itemShown(id);
+const pic = new OnPicture({
+  S, version: VERSION, decodeFor, drawInto, toast,
+  setAB: on => setAB(on),
+  place: () => { selection.place(); maskUI.redraw(); },
+  async usePicture() { const s = newSource(samplePicture(), 'sample.png'); s.builtIn = true; await setSource(s, 'sample picture'); },
+  // looks are made for the BMP container, seen as it is; the change is part of the same undo step as the look
+  async plainView() {
+    const view = JSON.stringify(S.view) !== JSON.stringify(VIEW_DEFAULT);
+    if (S.fmt === 'bmp' && !view) return;
+    pushUndo(); S.held = true; S.view = { ...VIEW_DEFAULT }; syncViewUI();
+    if (S.fmt !== 'bmp') { S.fmt = 'bmp'; syncFormatUI(); await rebase(); }
+  },
+  // bytes: the finished picture, when it was already made beside the page
+  adopt(steps, bytes, msg) {
+    if (!S.held) pushUndo(); S.held = false;
+    S.steps = cloneSteps(steps); stopEdit(false); S.cache = [];
+    const n = S.steps.length; S.pendingFrom = Infinity;
+    if (bytes && n) { S.cache.length = n; S.cache[n - 1] = bytes; schedule(n); flush(); } else { schedule(0); flush(); }
+    if (msg) toast(msg);
+  },
+});
+
 // ---------- loading ----------
 function newSource(img, name, raw = {}) { return { img, W: img.width, H: img.height, name, raw, enc: {} }; }
 async function setSource(src, msg) {
@@ -345,7 +372,7 @@ async function setSource(src, msg) {
   ['btnRandom', 'btnVar', 'btnReset', 'btnAB', 'btnPng', 'btnRaw', 'btnBake', 'btn3D'].forEach(id => { $(id).disabled = false; });
   $('empty').hidden = true; $('meta').hidden = false; $('hexwrap').hidden = false; $('selhint').hidden = false;
   if (!terrain.isOn()) cv.hidden = false;
-  $('rack').classList.remove('locked');
+  $('rack').classList.remove('locked'); pic.loaded();
   syncFormatUI();
   await rebase();
   toast(msg + (S.steps.length ? ' · stack re-applied (' + S.steps.length + ')' : ''));
@@ -421,7 +448,7 @@ const selection = createSelection($('scope'), cv, $('selbox'), rect => {
   if (st) { pushUndo(); st.sel = rect; schedule(S.edit); toast(rect ? 'step ' + (S.edit + 1) + ' limited to selection' : 'step ' + (S.edit + 1) + ' selection cleared'); }
   else S.sel = rect;
   renderUI();
-}, () => !maskUI.capturing());
+}, () => !maskUI.capturing() && shows('pic.sel'));
 
 // ---------- mask (brush / select by color, brightness, hue, saturation, edges) ----------
 const editedStep = () => { const st = S.steps[S.edit]; return st && !def(st.fx).raw ? st : null; };
@@ -554,6 +581,9 @@ async function exportAnim(kind, o) {
 
 // the kit's Export panel: the result at a picked size (resampled with smoothing off, so the glitch pixels stay crisp)
 window.databender = {
+  pic,
+  // a setup that hides the mask or the selection also puts the tool down
+  setLevel() { if (!shows('mask') && maskUI.brush() !== 'off') maskUI.setBrush('off'); maskUI.redraw(); requestAnimationFrame(() => { pic.fit(); selection.place(); maskUI.redraw(); }); },
   loaded: () => !!S.base && !cv.hidden,
   size: () => [cv.width, cv.height],
   exportImage(o) {
@@ -598,6 +628,8 @@ $('btnBake').addEventListener('click', async () => {
 $('btn3D').addEventListener('click', () => { terrain.toggle(); selection.place(); });
 
 $('stSave').addEventListener('click', saveRecipe);
+$('stLooks').addEventListener('click', () => pic.openLooks());
+$('stGrid').addEventListener('click', () => pic.openGrid(false));
 $('stReseed').addEventListener('click', () => { if (!S.steps.length) return; pushUndo(); S.steps.forEach(s => { if (!def(s.fx).raw) s.seed = nextSeed(); }); schedule(0); toast('all steps reseeded'); });
 $('stClear').addEventListener('click', () => { if (!S.steps.length) return; pushUndo(); S.steps = []; stopEdit(false); schedule(0); toast('stack cleared'); });
 
@@ -640,6 +672,9 @@ window.addEventListener('keydown', e => {
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
   if (mod || e.altKey) return;
+  if (!$('vover').hidden || pic.gallery.isOpen || pic.grid.isOpen) return;
+  if ('bxi[]'.includes(k) && !shows('mask')) return;
+  if (document.body.classList.contains('sk-simple') && (k === 'r' || k === 'v')) { k === 'r' ? pic.surprise() : pic.openGrid(true); return; }
   if (k === 'b' && S.base) maskUI.toggleBrush();
   else if (k === 'x' && S.base) maskUI.swapPaintErase();
   else if (k === 'i' && S.base) maskUI.startPick();
