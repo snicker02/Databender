@@ -1,26 +1,26 @@
 // DATABENDER v2 — app wiring. Engine lives in ./engine, UI pieces in ./ui.
-import { encodeBMP, decodeBMP, bmpInfo, isBMP, geom, BMP_HEADER } from './engine/bmp.js?v=3.12.0';
-import { isJPEG, jpegLayout, sanitizeJPEG } from './engine/jpeg.js?v=3.12.0';
-import { EFFECTS, randomParams } from './engine/effects.js?v=3.12.0';
-import { replay, runSteps, makeStep, cloneSteps, randomSteps, serializeRecipe, parseRecipe, regionOf, stepActive } from './engine/pipeline.js?v=3.12.0';
-import { mulberry32, mixSeed } from './engine/util.js?v=3.12.0';
-import { buildRack } from './ui/panel.js?v=3.12.0';
-import { createStack } from './ui/stack.js?v=3.12.0';
-import { createHex } from './ui/hex.js?v=3.12.0';
-import { createTerrain } from './ui/terrain.js?v=3.12.0';
-import { createSelection } from './ui/selection.js?v=3.12.0';
-import { createVariations } from './ui/variations.js?v=3.12.0';
-import { createMaskUI } from './ui/mask.js?v=3.12.0';
-import { emptyMask, cloneMask, maskActive, buildMask } from './engine/mask.js?v=3.12.0';
-import { fitPartner } from './engine/combine.js?v=3.12.0';
-import { createImageB } from './ui/imageb.js?v=3.12.0';
-import { createAnimate } from './ui/animate.js?v=3.12.0';
-import { recordVideo, recordGIF, QUALITY } from './ui/record.js?v=3.12.0';
-import { frameSteps } from './engine/anim.js?v=3.12.0';
-import { samplePicture } from './engine/sample.js?v=3.12.0';
-import { OnPicture } from './ui/onpicture.js?v=3.12.0';
+import { encodeBMP, decodeBMP, bmpInfo, isBMP, geom, BMP_HEADER } from './engine/bmp.js?v=3.13.0';
+import { isJPEG, jpegLayout, sanitizeJPEG } from './engine/jpeg.js?v=3.13.0';
+import { EFFECTS, randomParams } from './engine/effects.js?v=3.13.0';
+import { replay, runSteps, makeStep, cloneSteps, randomSteps, serializeRecipe, parseRecipe, regionOf, stepActive } from './engine/pipeline.js?v=3.13.0';
+import { mulberry32, mixSeed } from './engine/util.js?v=3.13.0';
+import { buildRack } from './ui/panel.js?v=3.13.0';
+import { createStack } from './ui/stack.js?v=3.13.0';
+import { createHex } from './ui/hex.js?v=3.13.0';
+import { createTerrain } from './ui/terrain.js?v=3.13.0';
+import { createSelection } from './ui/selection.js?v=3.13.0';
+import { createVariations } from './ui/variations.js?v=3.13.0';
+import { createMaskUI } from './ui/mask.js?v=3.13.0';
+import { emptyMask, cloneMask, maskActive, buildMask } from './engine/mask.js?v=3.13.0';
+import { fitPartner } from './engine/combine.js?v=3.13.0';
+import { createImageB } from './ui/imageb.js?v=3.13.0';
+import { createAnimate } from './ui/animate.js?v=3.13.0';
+import { recordVideo, recordGIF, QUALITY } from './ui/record.js?v=3.13.0';
+import { frameSteps } from './engine/anim.js?v=3.13.0';
+import { samplePicture } from './engine/sample.js?v=3.13.0';
+import { OnPicture } from './ui/onpicture.js?v=3.13.0';
 
-export const VERSION = '3.12.0';
+export const VERSION = '3.13.0';
 const MAXDIM = 1200, UNDO_CAP = 100;
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -178,7 +178,7 @@ const imageBHost = {
     if (!S.src) {   // no A yet: B simply becomes A
       S.undo.pop(); await setSource(newSource(B.img, B.name), 'Image B is now the source'); imageB.render(); return;
     }
-    S.src = newSource(B.img, B.name); S.sel = null; selection.set(null); stopEdit(false);
+    S.src = newSource(B.img, B.name); S.sel = null; selection.set(null); stopEdit(false); syncOriginal();
     syncFormatUI(); imageB.render();
     await rebase(); toast('swapped A ⇄ B');
   },
@@ -258,8 +258,22 @@ async function restore(snap) {
   if (snap.mask) S.mask = cloneMask(snap.mask);
   maskUI.sync();
   if (snap.view && JSON.stringify(snap.view) !== JSON.stringify(S.view)) { S.view = { ...snap.view }; syncViewUI(); renderMain(); }
-  if (needBase) { S.src = snap.src; S.fmt = snap.fmt; syncFormatUI(); await rebase(); } else schedule(from);
+  if (needBase) { S.src = snap.src; S.fmt = snap.fmt; syncFormatUI(); syncOriginal(); await rebase(); } else schedule(from);
   renderUI();
+}
+// Bake and Apply: the result becomes the source. first: the picture that was loaded, for the way back.
+function syncOriginal() { $('btnOriginal').disabled = !(S.src && S.src.first); pic.sync(); }
+async function bakeResult(msg) {
+  if (!S.bytes || !S.frameOk) { toast('nothing decodable to bake'); return false; }
+  const d = ctx.getImageData(0, 0, cv.width, cv.height), first = S.src.first || S.src;
+  pushUndo();
+  S.src = newSource({ width: d.width, height: d.height, data: d.data }, stem().replace(/-baked$/, '') + '-baked.png'); S.src.first = first;
+  S.steps = []; S.view = { ...VIEW_DEFAULT }; S.sel = null; selection.set(null); stopEdit(false); syncViewUI(); syncFormatUI(); syncOriginal();
+  await rebase(); toast(msg || 'baked ' + d.width + '×' + d.height + ' → new source'); return true;
+}
+async function originalPhoto() {   // the steps you have now stay, and run on it
+  if (!S.src || !S.src.first) return;
+  pushUndo(); S.src = S.src.first; S.sel = null; selection.set(null); stopEdit(false); syncFormatUI(); syncOriginal(); await rebase(); toast('Back to the original photo');
 }
 function undo() { if (!S.undo.length) return; S.redo.push(snapshot()); restore(S.undo.pop()); toast('undo'); }
 function redo() { if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); toast('redo'); }
@@ -353,6 +367,7 @@ const pic = new OnPicture({
     pushUndo(); S.held = true; S.view = { ...VIEW_DEFAULT }; syncViewUI();
     if (S.fmt !== 'bmp') { S.fmt = 'bmp'; syncFormatUI(); await rebase(); }
   },
+  applyPicture: () => bakeResult('This is your photo now'), originalPhoto,
   // bytes: the finished picture, when it was already made beside the page
   adopt(steps, bytes, msg) {
     if (!S.held) pushUndo(); S.held = false;
@@ -372,7 +387,7 @@ async function setSource(src, msg) {
   ['btnRandom', 'btnVar', 'btnReset', 'btnAB', 'btnPng', 'btnRaw', 'btnBake', 'btn3D'].forEach(id => { $(id).disabled = false; });
   $('empty').hidden = true; $('meta').hidden = false; $('hexwrap').hidden = false; $('selhint').hidden = false;
   if (!terrain.isOn()) cv.hidden = false;
-  $('rack').classList.remove('locked'); pic.loaded();
+  $('rack').classList.remove('locked'); pic.loaded(); syncOriginal();
   syncFormatUI();
   await rebase();
   toast(msg + (S.steps.length ? ' · stack re-applied (' + S.steps.length + ')' : ''));
@@ -617,14 +632,8 @@ $('btnRaw').addEventListener('click', () => {
   if (S.fmt === 'jpeg') download(new Blob([S.jsafe ? sanitizeJPEG(S.bytes, S.env.scanStart) : S.bytes], { type: 'image/jpeg' }), stem() + '-databend.jpg');
   else download(new Blob([S.bytes], { type: 'image/bmp' }), stem() + '-databend.bmp');
 });
-$('btnBake').addEventListener('click', async () => {
-  if (!S.bytes || !S.frameOk) { toast('nothing decodable to bake'); return; }
-  const d = ctx.getImageData(0, 0, cv.width, cv.height);
-  pushUndo();
-  S.src = newSource({ width: d.width, height: d.height, data: d.data }, stem() + '-baked.png');
-  S.steps = []; S.view = { ...VIEW_DEFAULT }; stopEdit(false); syncViewUI(); syncFormatUI();
-  await rebase(); toast('baked ' + d.width + '×' + d.height + ' → new source');
-});
+$('btnBake').addEventListener('click', () => bakeResult());
+$('btnOriginal').addEventListener('click', originalPhoto);
 $('btn3D').addEventListener('click', () => { terrain.toggle(); selection.place(); });
 
 $('stSave').addEventListener('click', saveRecipe);

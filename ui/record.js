@@ -1,8 +1,8 @@
 // Frame-exact video / GIF export. Frames are pushed one at a time (no real-time capture):
 // WebCodecs VideoEncoder + engine/mux.js where available, MediaRecorder as a fallback, engine/gif.js for GIF.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { muxMP4, muxWebM } from '../engine/mux.js?v=3.12.0';
-import { GifWriter } from '../engine/gif.js?v=3.12.0';
+import { muxMP4, muxWebM } from '../engine/mux.js?v=3.13.0';
+import { GifWriter } from '../engine/gif.js?v=3.13.0';
 
 const CODECS = {
   mp4: ['avc1.640033', 'avc1.640028', 'avc1.4D4033', 'avc1.4D401F', 'avc1.42E01F'],   // High 5.1 … Baseline 3.1

@@ -18,7 +18,7 @@ GitHub Pages serves it as-is.
 
 Three buttons in the top bar set how much you see. They only show and hide things: your picture never changes.
 
-- **Simple** (opens first) — **Photo**, **Looks**, **More like this**, **Evolve**, **Surprise me** and **Original** (hold it to see your photo untouched) under the picture; Save, Undo / Redo, Theme, Shelf, Fullscreen and Help above it.
+- **Simple** (opens first) — **Photo**, **Looks**, **More like this**, **Evolve**, **Surprise me**, **Apply** (the picture becomes your photo; Photo → Original photo goes back) and **Before** (hold it to see your photo without the effects) under the picture; Save, Undo / Redo, Theme, Shelf, Fullscreen and Help above it.
 - **My setup** — starts as a copy of Simple. Tick what else you want: single effects, the list of steps, the mask, animation, the hex view…
 - **Full** — everything.
 
@@ -66,7 +66,7 @@ Three buttons in the top bar set how much you see. They only show and hide thing
   - Structural: echo, move, carve, row jitter, stutter, slice/block shuffle
   - Manual chunk: move/echo/carve/rotate/reverse
   - Audio, Audacity-style on u8 or s16 samples: echo, reverb, amplify/distort (clip/wrap/fold), low-pass, high-pass, tremolo, decimate
-- **Decode as** (BMP, view only): reinterpret width (±64 px), pixel format (BGR24/RGB24/BGRA32/Gray8/RGB565), row padding, byte nudge, bottom-up, and height-fills-bytes for raw-import shears. **Bake** freezes the current view into a new source.
+- **Decode as** (BMP, view only): reinterpret width (±64 px), pixel format (BGR24/RGB24/BGRA32/Gray8/RGB565), row padding, byte nudge, bottom-up, and height-fills-bytes for raw-import shears. **Bake** freezes the current view into a new source; **Original photo** goes back to the picture you loaded, however many times you baked.
 - **Iris gradients.** *Gradient map* can use any gradient from the shared [Iris](https://snicker02.github.io/Iris/) library (your saved gradients plus 6,000+ community gradients): **Iris…** picks one, **🎲 Iris** rolls one. The gradient is stored in the step, so recipes carry it to other images and other machines.
 - **Variations.** A 3×3 grid of alternatives: *extend current* (adds 1–2 random steps), *reseed stack* (same steps, new seeds) or *fresh stack*. Click a tile to adopt it.
 - **Looks and Mutation grid** (Stack section, and Presets in the top bar): see above.
@@ -116,6 +116,7 @@ Adding an effect means appending one object to `engine/effects.js`. Its controls
 
 ## Changelog
 
+- **3.13.0** — New **Apply** button: the picture you made becomes your photo, so you can put another look on top of it. **Original photo** (under Photo) goes back to the one you started from, however many times you applied. The button you hold to see your photo without the effects is now called **Before**.
 - **3.12.0** — **Simple, My setup and Full**: a plain view with a handful of buttons, one you put together yourself, and everything. New: 37 ready-made **Looks** shown as pictures of your own photo, **More like this**, **Evolve**, **Surprise me** and a built-in sample picture.
 - **v3.11.0**
   - New **Screen** group (8 effects): CRT display, CRT convergence, Screen photo (moiré), LCD subpixels, Panel faults, Cracked screen, Backlight, Burn-in. Absorbs the panel-failure ideas from the unreleased Broken LCD Studio.

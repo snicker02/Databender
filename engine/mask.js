@@ -5,7 +5,7 @@
 //     comb: 'and'|'or',  inv: bool,  feather: px }
 // Brush strokes are resolution-independent; keys are evaluated on the step's own input image.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { readImg, boxBlur } from './art.js?v=3.12.0';
+import { readImg, boxBlur } from './art.js?v=3.13.0';
 
 export const KEY_DEFAULT = { mode: 'none', rgb: [255, 220, 80], tol: 25, soft: 15, lo: 60, hi: 100, hue: 40, hw: 30, smin: 20, thr: 30 };
 export const KEY_MODES = ['none', 'color', 'luma', 'hue', 'sat', 'edges'];

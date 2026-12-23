@@ -1,5 +1,5 @@
 // Builds the effect rack from the effect registry.
-import { GROUPS, EFFECT_LIST, defaultParams } from '../engine/effects.js?v=3.12.0';
+import { GROUPS, EFFECT_LIST, defaultParams } from '../engine/effects.js?v=3.13.0';
 
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const DIE = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/>' +

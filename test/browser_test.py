@@ -234,6 +234,14 @@ with sync_playwright() as p:
     click('#btn3D'); idle(200)
     ok(pg.evaluate("!document.getElementById('cv').hidden"), 'terrain off restores 2d')
 
+    # ---- Apply (Bake) and the way back to the picture that was loaded
+    pic = lambda: pg.evaluate("document.getElementById('cv').toDataURL()")
+    click('#btnReset'); idle(400); first = pic(); ok(pg.evaluate('btnOriginal.disabled'), 'nothing applied yet')
+    for i in range(2):
+        click('#btnRandom'); idle(600); made = pic(); click('#btnBake'); idle(400); ok(pic() == made, f'bake {i + 1} keeps the picture')
+    pg.evaluate('btnOriginal.click()'); idle(400); ok(pic() == first and pg.evaluate('btnOriginal.disabled'), 'original photo after two bakes')
+    click('#btnUndo'); idle(400); ok(pic() == made, 'undo brings the baked picture back')
+
     ok(not errors, 'no console/page errors: ' + '; '.join(errors[:5]))
     b.close()
 srv.shutdown()

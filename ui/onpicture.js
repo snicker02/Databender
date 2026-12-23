@@ -1,11 +1,11 @@
 // Databender — the controls on the picture for Simple and My setup (kit-glue.js decides which show), the gallery of
 // looks and the mutation grid. Every picture in them is the real thing: the full stack run on your photo, made smaller.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { h, buildBar, Gallery, MutationGrid, look, apart } from './simple.js?v=3.12.0';
-import { Renderer } from './render.js?v=3.12.0';
-import { LOOKS, PLAIN, lookSteps } from '../engine/looks.js?v=3.12.0';
-import { evolveSteps, surpriseSteps } from '../engine/evolve.js?v=3.12.0';
-import { cloneSteps } from '../engine/pipeline.js?v=3.12.0';
+import { h, buildBar, Gallery, MutationGrid, look, apart } from './simple.js?v=3.13.0';
+import { Renderer } from './render.js?v=3.13.0';
+import { LOOKS, PLAIN, lookSteps } from '../engine/looks.js?v=3.13.0';
+import { evolveSteps, surpriseSteps } from '../engine/evolve.js?v=3.13.0';
+import { cloneSteps } from '../engine/pipeline.js?v=3.13.0';
 
 const $ = (id) => document.getElementById(id);
 export const fileOf = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -18,13 +18,16 @@ export class OnPicture {
     this.app = app; this.rend = new Renderer(); this.made = new WeakMap(); this.busy = 0;
     const view = $('stage');
     const { bar, btn } = buildBar(view, [
-      ['photo', 'photo', 'Photo', 'Use your own photo', () => $('file').click()],
+      ['photo', 'photo', 'Photo', 'Use your own photo', () => { if (!app.S.src || !app.S.src.first) { $('file').click(); return; } this.stripEl.hidden = !this.stripEl.hidden; this.sync(); }],
       ['looks', 'pictures', 'Looks', 'Pick a look by its picture', () => this.openLooks()],
       ['more', 'more', 'More like this', 'See eight variations of this and pick the one you like', () => this.openGrid(true)],
       ['evolve', 'evolve', 'Evolve', 'Change this a little', () => this.evolve()],
       ['surprise', 'surprise', 'Surprise me', 'A brand-new look', () => this.surprise()],
-      ['orig', 'eye', 'Original', 'Hold to see your photo untouched', () => {}]
+      ['apply', 'apply', 'Apply', 'Make this picture your photo, and carry on from it', () => this.applyIt()],
+      ['orig', 'eye', 'Before', 'Hold to see your photo without the effects', () => {}]
     ]);
+    this.stripEl = h('div', { class: 'sb-strip', role: 'group', 'aria-label': 'Photo', hidden: true },
+      h('button', { type: 'button', text: 'Choose a photo…', onclick: () => $('file').click() }), h('button', { type: 'button', text: 'Original photo', title: 'Go back to the photo you started from', onclick: () => this.original() }));
     this.bar = bar; this.btn = btn;
     const o = btn.orig, end = () => { app.setAB(false); o.classList.remove('on'); };
     o.addEventListener('pointerdown', (e) => { if (!app.S.base || e.button) return; try { o.setPointerCapture(e.pointerId); } catch { /* gone */ } o.classList.add('on'); app.setAB(true); });
@@ -34,11 +37,11 @@ export class OnPicture {
     this.wait = h('div', { class: 'sb-wait', role: 'status', hidden: true, text: 'Working…' });
     this.start = h('div', { class: 'sb-start' }, h('b', { text: 'Start with a picture' }),
       h('div', {}, h('button', { type: 'button', class: 'go', text: 'Choose a photo…', onclick: () => $('file').click() }), h('button', { type: 'button', text: 'Use a sample', onclick: () => this.openLooks() })));
-    view.append(this.wait, this.start);
+    view.append(this.stripEl, this.wait, this.start);
     this.gallery = new Gallery({ host: view, title: 'Looks', version: app.version, current: () => (this.now === app.S.steps ? this.current : null), onPick: (n) => this.pick(n),
       groups: () => Object.entries(LOOKS).map(([g, l]) => [g, Object.keys(l).map((n) => ({ key: n, name: n, file: fileOf(n) }))]) });
     const open = this.gallery.open.bind(this.gallery), close = this.gallery.close.bind(this.gallery);
-    this.gallery.open = () => { open(); if (!app.S.src.builtIn) this.redraw(); };
+    this.gallery.open = () => { open(); if (!app.S.src.builtIn || this.gallery.list.querySelector('canvas')) this.redraw(); };
     this.gallery.close = () => { close(); this.token = null; this.rend.drop(); };
     this.grid = new MutationGrid({ host: view, aspect: () => app.S.env.W / app.S.env.H, parent: () => this.mine(), breed: (p, s) => ({ steps: evolveSteps(p.steps, s, app.S.fmt) }),
       apply: (p) => { app.adopt(p.steps, this.made.get(p)); }, begin: () => { this.rend.drop(); }, end: () => { this.rend.drop(); this.home = null; }, frame: () => this.tiles() });
@@ -51,7 +54,11 @@ export class OnPicture {
     new ResizeObserver(() => { this.fit(); app.place(); }).observe($('scope'));
   }
   inUse() { return document.body.matches('.sk-simple, .sk-mysetup'); }
-  loaded() { this.start.hidden = true; }
+  loaded() { this.start.hidden = true; this.sync(); }
+  sync() { const s = this.app.S.src; if (!s || !s.first) this.stripEl.hidden = true; this.btn.photo.classList.toggle('on', !this.stripEl.hidden); }
+  // Apply: this picture becomes the photo, ready for the next look
+  applyIt() { this.job(async () => { if (await this.app.applyPicture()) { this.stripEl.hidden = false; this.sync(); } }); }
+  original() { this.job(() => this.app.originalPhoto()); }
   async ready() { if (!this.app.S.base) await this.app.usePicture(); return !!this.app.S.base; }
   use() { const S = this.app.S; this.rend.use(S.base, S.env); }
   mine() { const S = this.app.S; if (!this.home || this.home.of !== S.steps) this.home = { steps: cloneSteps(S.steps), of: S.steps }; return this.home; }
