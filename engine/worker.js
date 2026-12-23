@@ -1,7 +1,7 @@
 // Runs stacks beside the page, for the gallery, the grid and trying things out.
 // in: { env, base } once, then { id, steps }; out: { ready }, { id, bytes } or { id, error }
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { runSteps } from './pipeline.js?v=3.12.0';
+import { runSteps } from './pipeline.js?v=3.13.0';
 let env = null, base = null;
 addEventListener('message', (e) => {
   const d = e.data;

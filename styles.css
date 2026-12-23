@@ -269,7 +269,7 @@ body.sk-simple .scope canvas:not(.maskov),body.sk-mysetup .scope canvas:not(.mas
 body.sk-simple .scope canvas#cv{cursor:default;touch-action:auto}
 body.sk-mysetup .bar:not(:has(> button:not(.sk-lv-off):not([style*="none"]))),body.sk-simple .bar{display:none}
 body.sk-simple .empty,body.sk-simple .scope .decfail{visibility:hidden}
-body.sk-simple #toast,body.sk-mysetup #toast{bottom:calc(92px + env(safe-area-inset-bottom))}
+body.sk-simple #toast,body.sk-mysetup #toast{bottom:calc(150px + env(safe-area-inset-bottom))}
 .sb-start{display:none}
 body.sk-simple .sb-start:not([hidden]){position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:11;display:grid;gap:14px;justify-items:center;padding:20px 22px;border-radius:16px;background:#17181cf0;border:1px solid #2d2f36;color:#e4e5ea;font:600 17px var(--sk-font);white-space:nowrap}
 .sb-start div{display:flex;gap:8px}
@@ -278,7 +278,7 @@ body.sk-simple .sb-start:not([hidden]){position:absolute;left:50%;top:50%;transf
 .sb-wait{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:33;padding:9px 16px;border-radius:10px;background:#17181cf0;border:1px solid #2d2f36;color:#e4e5ea;font:600 14px var(--sk-font);pointer-events:none}
 .sb-gap{height:0;margin:14px 0 0!important}
 .sb-t canvas{display:block;width:100%;height:auto;aspect-ratio:8/5;background:#000}
-.sk .sb-bar button,.sk .sb-full button,.sk .sb-start button{text-transform:none;letter-spacing:0}
+.sk .sb-bar button,.sk .sb-strip button,.sk .sb-full button,.sk .sb-start button{text-transform:none;letter-spacing:0}
 #stage .sb-b[disabled]{opacity:.4}
 .sb-b[title^=Hold]{touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 @media (max-width:760px) and (orientation:portrait){body.sk-simple .leftcol,body.sk-mysetup .leftcol{padding:8px 8px calc(82px + env(safe-area-inset-bottom))}}

@@ -5,7 +5,7 @@
    The kit turns their sliders, toggles, selects and colors into compact fields that drive the original inputs,
    so main.js and ui/*.js keep working. The kit's top bar drives Load, Random, Undo / Redo, Reset, Shelf, Export.
    MIT License, Copyright (c) 2026 Brad Stefanov (snicker02) */
-import { lookNames } from '../engine/looks.js?v=3.12.0';
+import { lookNames } from '../engine/looks.js?v=3.13.0';
 const $ = (id) => document.getElementById(id);
 if (!window.SnickerKit) {
   document.body.insertAdjacentHTML('afterbegin', '<p style="padding:30px;font:15px system-ui;color:#ddd;background:#111;margin:0">The shared controls (snicker-kit.js) did not load.</p>');
@@ -33,7 +33,7 @@ if (!window.SnickerKit) {
   });
   const on = 'On the picture', under = 'Under the picture';
   const levels = {
-    simple: ['top.undo', 'top.export', 'bar.photo', 'bar.looks', 'bar.more', 'bar.evolve', 'bar.surprise', 'bar.orig'],
+    simple: ['top.undo', 'top.export', 'bar.photo', 'bar.looks', 'bar.more', 'bar.evolve', 'bar.surprise', 'bar.apply', 'bar.orig'],
     labels: { export: 'Save' },
     save: (kit) => { if (!D.loaded()) { kit.toast('Choose a picture first'); return; } const [w, h] = D.size(); D.exportImage({ w, h, ext: 'png', mime: 'image/png' }); kit.toast('Saved ' + w + ' × ' + h); },
     items: [
@@ -42,13 +42,15 @@ if (!window.SnickerKit) {
       { id: 'bar.more', label: 'More like this', group: on, tip: 'Eight variations to pick from', els: [B.more] },
       { id: 'bar.evolve', label: 'Evolve', group: on, tip: 'Change it a little', els: [B.evolve] },
       { id: 'bar.surprise', label: 'Surprise me', group: on, tip: 'A brand-new look', els: [B.surprise] },
-      { id: 'bar.orig', label: 'Original', group: on, tip: 'Hold to see the photo untouched', els: [B.orig] },
+      { id: 'bar.apply', label: 'Apply', group: on, tip: 'The picture becomes your photo; Photo has the way back', els: [B.apply] },
+      { id: 'bar.orig', label: 'Before', group: on, tip: 'Hold to see the photo without the effects', els: [B.orig] },
       { id: 'pic.sel', label: 'Select by dragging', group: on, tip: 'Drag a box to glitch only that part', els: [$('selhint'), $('selbox')] },
       { id: 'pic.meta', label: 'File info', group: under, tip: 'Size, format and bytes changed', els: [$('meta')] },
       { id: 'pic.var', label: 'Variations', group: under, tip: 'The 3 × 3 grid: extend, reseed or start fresh', els: [$('btnVar')] },
       { id: 'pic.ab', label: 'Hold: source', group: under, els: [$('btnAB')] },
       { id: 'pic.raw', label: 'Save .bmp', group: under, tip: 'The real corrupted file', els: [$('btnRaw')] },
       { id: 'pic.bake', label: 'Bake', group: under, tip: 'The result becomes the new source', els: [$('btnBake')] },
+      { id: 'pic.original', label: 'Original photo', group: under, tip: 'Back to the picture you loaded', els: [$('btnOriginal')] },
       { id: 'pic.3d', label: '3D terrain', group: under, els: [$('btn3D')] },
       { id: 'pic.hex', label: 'Raw feed', group: under, tip: 'The bytes, to edit by hand', els: [$('hexwrap')] }
     ],
@@ -56,7 +58,7 @@ if (!window.SnickerKit) {
     onChange: () => { if (document.body.classList.contains('v3') && document.body.classList.contains('sk-simple')) $('btn3D').click(); D.setLevel(); }
   };
   const kit = window.SnickerKit.create({
-    app: 'Databender', version: '3.12.0', levels,
+    app: 'Databender', version: '3.13.0', levels,
     viewer: $('stage'),
     sections,
     presets: lookNames().map((n) => ({ name: n, run: () => D.pic.pick(n) })), presetFiles: false,

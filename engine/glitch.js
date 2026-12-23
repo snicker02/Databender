@@ -3,7 +3,7 @@
 // Pixel effects use art.js's display-order image bridge, so selections,
 // live step editing, recipes and variations all work unchanged.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { art, lumAt, mir, cl, copyPx } from './art.js?v=3.12.0';
+import { art, lumAt, mir, cl, copyPx } from './art.js?v=3.13.0';
 
 const pct = v => v + '%';
 const px = v => v + ' px';

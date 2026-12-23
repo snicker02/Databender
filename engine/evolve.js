@@ -1,8 +1,8 @@
 // Changed copies of a stack (Evolve, More like this) and brand-new ones (Surprise me). Pure, no DOM.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { EFFECTS, randomParams } from './effects.js?v=3.12.0';
-import { makeStep, cloneSteps, randomSteps } from './pipeline.js?v=3.12.0';
-import { fit } from './looks.js?v=3.12.0';
+import { EFFECTS, randomParams } from './effects.js?v=3.13.0';
+import { makeStep, cloneSteps, randomSteps } from './pipeline.js?v=3.13.0';
+import { fit } from './looks.js?v=3.13.0';
 
 // what Surprise me draws from: one that moves things, then maybe a color, then maybe a finish
 export const PARTS = {

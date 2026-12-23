@@ -3,8 +3,8 @@
 // pressure cracks, backlight bleed, TN shift, tearing) and adds CRT, subpixel, moiré and burn-in looks.
 // All are pixel kernels on display-order RGB via art(); pure and Node-testable.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { art, lumAt, mir, boxBlur } from './art.js?v=3.12.0';
-import { sample, hueMatrix } from './physical.js?v=3.12.0';
+import { art, lumAt, mir, boxBlur } from './art.js?v=3.13.0';
+import { sample, hueMatrix } from './physical.js?v=3.13.0';
 
 const pct = v => v + '%';
 const px = v => v + ' px';

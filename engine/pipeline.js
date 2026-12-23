@@ -1,10 +1,10 @@
 // Non-destructive pipeline: source bytes + ordered steps → result bytes.
 // Each step = { fx, p, seed, on, sel, mask }  (sel: normalized rect {x0,y0,x1,y1} in display space, or null;
 //   mask: brush/color/brightness/… spec from engine/mask.js, or null)
-import { EFFECTS, EFFECT_LIST, randomParams } from './effects.js?v=3.12.0';
-import { mulberry32, hashStr, mixSeed, clamp } from './util.js?v=3.12.0';
-import { scanEnd } from './jpeg.js?v=3.12.0';
-import { buildMask, maskActive, maskBBox, cloneMask, sanitizeMask } from './mask.js?v=3.12.0';
+import { EFFECTS, EFFECT_LIST, randomParams } from './effects.js?v=3.13.0';
+import { mulberry32, hashStr, mixSeed, clamp } from './util.js?v=3.13.0';
+import { scanEnd } from './jpeg.js?v=3.13.0';
+import { buildMask, maskActive, maskBBox, cloneMask, sanitizeMask } from './mask.js?v=3.13.0';
 
 export const RECIPE_VERSION = 2;
 

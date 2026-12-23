@@ -1,7 +1,7 @@
 // Stacks run beside the page by a couple of workers, so nothing freezes while pictures are made. Without workers they
 // run on the page, one at a time.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { runSteps } from '../engine/pipeline.js?v=3.12.0';
+import { runSteps } from '../engine/pipeline.js?v=3.13.0';
 export class Renderer {
   constructor(n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1))) { this.size = n; this.ws = []; this.queue = []; this.id = 0; this.env = null; this.base = null; this.plain = typeof Worker === 'undefined'; }
   get free() { return this.plain ? (this.busy || this.queue.length ? 0 : 1) : this.size - this.ws.filter((w) => w.job).length - this.queue.length; }
@@ -10,7 +10,7 @@ export class Renderer {
   run(steps) { return new Promise((res, rej) => { this.queue.push({ steps: JSON.parse(JSON.stringify(steps)), res, rej, base: this.base, env: this.env }); this.pump(); }); }
   drop() { this.queue.splice(0).forEach((j) => j.rej(new Error('dropped'))); }
   make() {
-    const w = new Worker(new URL('../engine/worker.js?v=3.12.0', import.meta.url), { type: 'module' });
+    const w = new Worker(new URL('../engine/worker.js?v=3.13.0', import.meta.url), { type: 'module' });
     w.onmessage = (e) => { const d = e.data; if (d.ready) { w.ready = true; return; } const j = w.job; if (!j || j.id !== d.id) return; w.job = null; if (d.error) j.rej(new Error(d.error)); else j.res(d.bytes); this.pump(); };
     w.onerror = (e) => {   // module workers aren't there in every browser: carry on without
       e.preventDefault(); const j = w.job; w.job = null; w.terminate(); this.ws = this.ws.filter((x) => x !== w);

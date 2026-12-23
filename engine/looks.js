@@ -1,9 +1,9 @@
 // The looks: ready-made stacks. Each step is [effect, settings, settings in pixels]; the pixel ones are for a picture
 // 1000 px on its long side and are scaled to the one you have, so a look comes out the same on every photo.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { EFFECTS, defaultParams } from './effects.js?v=3.12.0';
-import { makeStep } from './pipeline.js?v=3.12.0';
-import { clamp, hashStr, mixSeed } from './util.js?v=3.12.0';
+import { EFFECTS, defaultParams } from './effects.js?v=3.13.0';
+import { makeStep } from './pipeline.js?v=3.13.0';
+import { clamp, hashStr, mixSeed } from './util.js?v=3.13.0';
 
 export const PLAIN = 'Just the photo';
 export const LOOKS = {
