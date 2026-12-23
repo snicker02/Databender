@@ -14,6 +14,16 @@ python3 -m http.server 8000      # then open http://localhost:8000
 
 GitHub Pages serves it as-is.
 
+## Simple, My setup, Full
+
+Three buttons in the top bar set how much you see. They only show and hide things: your picture never changes.
+
+- **Simple** (opens first) — **Photo**, **Looks**, **More like this**, **Evolve**, **Surprise me** and **Original** (hold it to see your photo untouched) under the picture; Save, Undo / Redo, Theme, Shelf, Fullscreen and Help above it.
+- **My setup** — starts as a copy of Simple. Tick what else you want: single effects, the list of steps, the mask, animation, the hex view…
+- **Full** — everything.
+
+**Looks** are ready-made stacks of effects, shown as pictures. With your own photo loaded, every picture is redrawn from it. A look is ordinary steps, so in Full you can take it apart. Sizes in pixels are scaled to your photo, so a look comes out alike on small and large ones. **More like this** shows eight changed copies to pick from, again and again; in Full it is the **Mutation grid** (Stack section) with a size and a strength.
+
 ## What it does
 
 - **Two containers.**
@@ -59,6 +69,7 @@ GitHub Pages serves it as-is.
 - **Decode as** (BMP, view only): reinterpret width (±64 px), pixel format (BGR24/RGB24/BGRA32/Gray8/RGB565), row padding, byte nudge, bottom-up, and height-fills-bytes for raw-import shears. **Bake** freezes the current view into a new source.
 - **Iris gradients.** *Gradient map* can use any gradient from the shared [Iris](https://snicker02.github.io/Iris/) library (your saved gradients plus 6,000+ community gradients): **Iris…** picks one, **🎲 Iris** rolls one. The gradient is stored in the step, so recipes carry it to other images and other machines.
 - **Variations.** A 3×3 grid of alternatives: *extend current* (adds 1–2 random steps), *reseed stack* (same steps, new seeds) or *fresh stack*. Click a tile to adopt it.
+- **Looks and Mutation grid** (Stack section, and Presets in the top bar): see above.
 - **Hex view.** Shows the result bytes; hand edits become steps.
 - **3D terrain** of the result, plus Save PNG / Save .bmp / Save .jpg.
 
@@ -79,11 +90,16 @@ The shelf code lives in [`snicker02.github.io/shared/bridge.js`](https://github.
 
 ```
 index.html  styles.css  main.js        app shell + wiring (⇄ Shelf hooks at the end of main.js)
+kit/        Databender's own copy of snicker-kit, with the Simple / My setup / Full setups
+css/        simple.css                 the controls on the picture
+thumbs/     the gallery's pictures     python3 tools/thumbs.py   (after adding a look)
 engine/     util.js  bmp.js  jpeg.js   byte helpers, BMP codec + decode-as, JPEG scan/marker safety
             effects.js  audio.js  art.js  glitch.js  mosh.js  combine.js  effect registry (param schemas drive UI, random, recipes)
             screen.js  physical.js  glitch2.js  anim.js  gif.js  mux.js             animation tracks, GIF encoder (median cut + LZW), MP4 / WebM muxers for WebCodecs output
+            looks.js  evolve.js  sample.js  worker.js          the looks, changed copies of a stack, the built-in picture, stacks run beside the page
             pipeline.js  mask.js       regions, mask/selection compositing, cached replay, recipes
 ui/         panel.js  stack.js  hex.js  selection.js  mask.js  variations.js  terrain.js  imageb.js  animate.js  record.js
+            simple.js  onpicture.js  render.js  kit-glue.js   Simple's buttons, gallery and grid; the workers; sections and setups
 test/       engine.test.mjs            node test/engine.test.mjs
             browser_test.py            Playwright end-to-end (needs Chrome)
             overflow_test.py           Playwright layout check: nothing cut off in any palette or tab
@@ -99,6 +115,8 @@ Adding an effect means appending one object to `engine/effects.js`. Its controls
 `node tools/set-version.mjs X.Y.Z` sets the version in `main.js`, the kit header and `index.html`, and stamps every relative module import with `?v=X.Y.Z`. Without the stamp, browsers may combine a new `main.js` with cached older modules for up to 10 minutes after a deploy. `node test/engine.test.mjs` fails if any import is missing the stamp.
 
 ## Changelog
+
+- **3.12.0** — **Simple, My setup and Full**: a plain view with a handful of buttons, one you put together yourself, and everything. New: 37 ready-made **Looks** shown as pictures of your own photo, **More like this**, **Evolve**, **Surprise me** and a built-in sample picture.
 - **v3.11.0**
   - New **Screen** group (8 effects): CRT display, CRT convergence, Screen photo (moiré), LCD subpixels, Panel faults, Cracked screen, Backlight, Burn-in. Absorbs the panel-failure ideas from the unreleased Broken LCD Studio.
   - Test: effect ids must be unique.

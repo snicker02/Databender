@@ -2,8 +2,8 @@
 // frame range. Tracks can overlap (several effects at once, or several settings of one step) or run one
 // after another. Preview in the view; export MP4 / WebM / GIF. The host renders frames and owns the stack.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { EFFECTS } from '../engine/effects.js?v=3.11.0';
-import { EASES, SEED, paramOf, sequence } from '../engine/anim.js?v=3.11.0';
+import { EFFECTS } from '../engine/effects.js?v=3.12.0';
+import { EASES, SEED, paramOf, sequence } from '../engine/anim.js?v=3.12.0';
 
 /**
  * host: {

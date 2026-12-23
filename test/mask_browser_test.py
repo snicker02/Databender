@@ -28,7 +28,7 @@ def open_page(b, vp, touch=False):
     if SITE:
         pg.route('https://snicker02.github.io/**', site)
         pg.route('**/gc.zgo.at/**', lambda r: r.fulfill(body='', content_type='application/javascript'))
-    pg.goto(URL); pg.wait_for_load_state('networkidle')
+    pg.goto(URL); pg.wait_for_load_state('networkidle'); pg.evaluate("__kit.setLevel('full')")
     pg.set_input_files('#file', f'{DATA}/test.png'); pg.wait_for_selector('#meta:not([hidden])'); pg.wait_for_timeout(400)
     return pg, errs
 

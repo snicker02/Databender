@@ -207,8 +207,9 @@ footer b{color:var(--mute)}
 
 /* ---- snicker-kit: the image column is the kit's view; the rack modules are its palettes ---- */
 body.sk{padding:0;max-width:none}
-.sk-view > .leftcol{position:absolute;inset:0;overflow:auto;padding:12px 14px;top:0}
-.sk-view .scope canvas{max-height:calc(100vh - 220px)}
+.sk-view > .stage{position:absolute;inset:0}
+.stage > .leftcol{position:absolute;inset:0;overflow:auto;padding:12px 14px;top:0}
+body:not(.sk-simple):not(.sk-mysetup) .scope canvas{max-height:calc(100vh - 220px)}
 details.mod.sk-legacy{border:0;background:transparent;overflow:visible}
 .sk-legacy .modbody{padding:0}
 .sk-legacy.fxgroup > .modbody{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:6px;align-items:start}
@@ -259,3 +260,28 @@ details.mod.sk-legacy{border:0;background:transparent;overflow:visible}
 .fxname{min-width:0;overflow-wrap:break-word;hyphens:auto;-webkit-hyphens:auto;letter-spacing:.07em}
 .fxhl .fxtag{margin-left:auto;white-space:nowrap}
 @media (pointer:coarse){.fxdice{min-width:38px;height:34px}.fxdice svg{width:19px;height:19px}}
+
+/* ---- Simple and My setup: the picture fills the room above its buttons (ui/onpicture.js sizes it) ---- */
+body.sk-simple .leftcol,body.sk-mysetup .leftcol{display:flex;flex-direction:column;padding:12px 12px calc(80px + env(safe-area-inset-bottom))}
+body.sk-simple .scope,body.sk-mysetup .scope{flex:1 0 auto;height:0;min-height:min(280px,40vh);padding:0;border:0;background:none}
+body.sk-simple .scope .ticks,body.sk-mysetup .scope .ticks{display:none}
+body.sk-simple .scope canvas:not(.maskov),body.sk-mysetup .scope canvas:not(.maskov){max-width:none;max-height:none;image-rendering:auto}
+body.sk-simple .scope canvas#cv{cursor:default;touch-action:auto}
+body.sk-mysetup .bar:not(:has(> button:not(.sk-lv-off):not([style*="none"]))),body.sk-simple .bar{display:none}
+body.sk-simple .empty,body.sk-simple .scope .decfail{visibility:hidden}
+body.sk-simple #toast,body.sk-mysetup #toast{bottom:calc(92px + env(safe-area-inset-bottom))}
+.sb-start{display:none}
+body.sk-simple .sb-start:not([hidden]){position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:11;display:grid;gap:14px;justify-items:center;padding:20px 22px;border-radius:16px;background:#17181cf0;border:1px solid #2d2f36;color:#e4e5ea;font:600 17px var(--sk-font);white-space:nowrap}
+.sb-start div{display:flex;gap:8px}
+.sk .sb-start button{min-height:42px;padding:0 16px;border:1px solid #2d2f36;border-radius:10px;background:#212228;color:#e4e5ea;font:600 14px var(--sk-font)}
+.sk .sb-start .go{background:var(--sk-accent);color:var(--sk-accent-ink);border-color:transparent}
+.sb-wait{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:33;padding:9px 16px;border-radius:10px;background:#17181cf0;border:1px solid #2d2f36;color:#e4e5ea;font:600 14px var(--sk-font);pointer-events:none}
+.sb-gap{height:0;margin:14px 0 0!important}
+.sb-t canvas{display:block;width:100%;height:auto;aspect-ratio:8/5;background:#000}
+.sk .sb-bar button,.sk .sb-full button,.sk .sb-start button{text-transform:none;letter-spacing:0}
+#stage .sb-b[disabled]{opacity:.4}
+.sb-b[title^=Hold]{touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+@media (max-width:760px) and (orientation:portrait){body.sk-simple .leftcol,body.sk-mysetup .leftcol{padding:8px 8px calc(82px + env(safe-area-inset-bottom))}}
+@media (max-height:500px) and (orientation:landscape){body.sk-simple .leftcol,body.sk-mysetup .leftcol{padding:6px 6px calc(58px + env(safe-area-inset-bottom))}}
+body.sk header.sk-top{margin-bottom:0}
+.sk .sk-lv button{text-transform:none;letter-spacing:0}
